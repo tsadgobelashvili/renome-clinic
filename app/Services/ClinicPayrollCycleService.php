@@ -91,7 +91,8 @@ class ClinicPayrollCycleService
             $from = $this->doctors->defaultPeriodStart($doctor->id, PatientGroup::CLINIC_SLUG);
             $report = $this->doctors->finalizableClinicReport($this->doctors->calculate($doctor->id, $from, $until, patientGroup: PatientGroup::CLINIC_SLUG));
             $amounts = collect($report['totals'])->map(fn ($total) => (float) $total['doctor_share'])->all();
-            if (! collect($amounts)->contains(fn ($amount) => $amount > 0)) {
+            if (! collect($amounts)->contains(fn ($amount) => $amount > 0)
+                && ! collect($report['owner_split_preview'])->contains(fn ($share) => $share['counterpart_share'] > 0)) {
                 continue;
             }
             $rows[$doctor->id] = ['id' => $doctor->id, 'name' => $doctor->full_name, 'amounts' => $amounts,
@@ -403,7 +404,8 @@ class ClinicPayrollCycleService
         }
         unset($row);
         $review['doctors'] = array_values(array_filter($review['doctors'],
-            fn ($row) => collect($row['amounts'])->contains(fn ($amount) => $amount > 0)));
+            fn ($row) => collect($row['amounts'])->contains(fn ($amount) => $amount > 0)
+                || collect($row['report']['owner_split_preview'] ?? [])->contains(fn ($share) => $share['counterpart_share'] > 0)));
 
         return $review;
     }

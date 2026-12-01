@@ -176,7 +176,7 @@ class SalarySettlementService
                             'source_doctor_id' => $doctorId,
                             'patient_group_slug' => $groupSlug,
                             'currency' => $currency,
-                            'amount' => $row['doctor_share'],
+                            'amount' => $row['counterpart_share'],
                             'status' => 'pending',
                         ]);
                     }

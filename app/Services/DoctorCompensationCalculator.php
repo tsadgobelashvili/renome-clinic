@@ -11,6 +11,7 @@ use App\Models\SalarySettlementItem;
 use App\Models\Visit;
 use App\Models\VisitTreatmentCase;
 use App\Support\Currency;
+use Brick\Math\BigRational;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -27,7 +28,7 @@ class DoctorCompensationCalculator
     {
         $report['details'] = collect($report['details'])->map(function ($row) {
             if ($row['patient_group_slug'] === PatientGroup::CLINIC_SLUG) {
-                $row['items'] = array_values(array_filter($row['items'], fn ($item) => $item['doctor_share'] > 0 || ($item['is_full_discount'] ?? false)));
+                $row['items'] = array_values(array_filter($row['items'], fn ($item) => $item['doctor_share'] > 0 || ($item['compensation_allocated'] ?? false) || ($item['is_full_discount'] ?? false)));
             }
 
             return $row;
@@ -307,12 +308,12 @@ class DoctorCompensationCalculator
                     'currency' => $currency,
                     'net_basis' => round((float) $rows->sum('base_total'), 2),
                     'source_share' => round((float) $rows->sum('doctor_share'), 2),
-                    'counterpart_share' => round((float) $rows->sum('doctor_share'), 2),
+                    'counterpart_share' => round((float) $rows->sum('counterpart_share'), 2),
                     'visits' => $rows->map(fn (array $row): array => [
                         'visit_id' => $row['visit_id'],
                         'manipulations' => $row['manipulations'],
                         'net_basis' => $row['base_total'],
-                        'counterpart_share' => $row['doctor_share'],
+                        'counterpart_share' => $row['counterpart_share'],
                     ])->values()->all(),
                 ],
             )->values()->all()
@@ -371,7 +372,7 @@ class DoctorCompensationCalculator
                     if ($clinicCycle && $row['owner_split']) {
                         $counterpart = $doctors->first(fn ($other) => $other->id !== $doctor->id && $other->owner_split_key !== null);
                         if ($counterpart) {
-                            $add($counterpart->id, 'clinic', $row['currency'], $row['doctor_share']);
+                            $add($counterpart->id, 'clinic', $row['currency'], $row['counterpart_share']);
                         }
                     }
                 }
@@ -454,6 +455,7 @@ class DoctorCompensationCalculator
         if ($salaryFromOriginalValue) {
             $base = round(max($work - $expense, 0), 2);
         }
+        // Keep payment/base snapshots unchanged; compute salary from exact weighted shares below.
         $remainingPaid = $paid;
         $remainingBase = $base;
         $lastItemIndex = $items->count() - 1;
@@ -486,7 +488,6 @@ class DoctorCompensationCalculator
                 ? (float) $categoryPercentages->get($item['category'], $percentage)
                 : $percentage);
 
-            $potentialShare = round($itemBase * $itemPercentage / 100, 2);
             $salaryApproved = $requiresSalaryApproval ? isset($approvedFullDiscountItems[$item['id']]) : null;
 
             return [...$item,
@@ -496,11 +497,36 @@ class DoctorCompensationCalculator
                 'applied_percentage' => $itemPercentage,
                 'is_full_discount' => $isFullDiscount,
                 'requires_salary_approval' => $requiresSalaryApproval,
-                'potential_doctor_share' => $potentialShare,
                 'salary_approved' => $salaryApproved,
-                'doctor_share' => $salaryApproved === false ? 0.0 : $potentialShare];
+                'doctor_share' => 0.0];
         });
-        $share = round((float) $items->sum('doctor_share'), 2);
+        $baseMinor = CompensationAllocation::minor($base);
+        $workMinor = CompensationAllocation::minor($work);
+        $exact = [];
+        foreach ($items as $item) {
+            $exact[$item['id']] = $workMinor > 0
+                ? BigRational::of($baseMinor)->multipliedBy(CompensationAllocation::minor($item['revenue']))
+                    ->dividedBy($workMinor)->multipliedBy((string) $item['applied_percentage'])->dividedBy(100)
+                : BigRational::of(0);
+        }
+        $ownerTarget = $ownerSplit ? CompensationAllocation::ownerTarget($baseMinor, $visit->doctor->owner_split_key) : null;
+        $potential = CompensationAllocation::allocate($exact, $ownerTarget);
+        $approved = $exact;
+        foreach ($items as $item) {
+            if ($item['salary_approved'] === false) {
+                unset($approved[$item['id']]);
+            }
+        }
+        $actual = count($approved) === count($exact) ? $potential : CompensationAllocation::allocate($approved);
+        $shareMinor = array_sum($actual);
+        $items = $items->map(fn ($item) => array_replace($item, [
+            'potential_doctor_share' => $potential[$item['id']] / 100.0,
+            'doctor_share' => ($actual[$item['id']] ?? 0) / 100.0,
+            // Fractional earnings consumed by this target must not reappear as unsettled work.
+            'compensation_allocated' => isset($approved[$item['id']]) && $exact[$item['id']]->isPositive()
+                && ($shareMinor > 0 || ($ownerSplit && $baseMinor > 0)),
+        ]));
+        $share = $shareMinor / 100.0;
 
         if ($isPartner && $visit->doctor?->israeli_visit_salary_type && $currency === 'GEL') {
             // Allocate the visit-level rule to its unsettled eligible items so each
@@ -527,7 +553,7 @@ class DoctorCompensationCalculator
                 $itemBase = $index === $last ? $remainingVisitBase : round($base * $ratio, 2);
                 $remainingVisitBase = round($remainingVisitBase - $itemBase, 2);
 
-                return array_replace($item, ['doctor_share' => $amount, 'potential_doctor_share' => $amount,
+                return array_replace($item, ['doctor_share' => $amount, 'potential_doctor_share' => $amount, 'compensation_allocated' => false,
                     'salary_base' => $itemBase, 'applied_percentage' => $fixed ? null : $rate]);
             });
             $share = round((float) $items->sum('doctor_share'), 2);
@@ -535,7 +561,7 @@ class DoctorCompensationCalculator
         }
 
         if ($compact) {
-            return ['doctor_share' => $share, 'currency' => $currency, 'patient_group_slug' => $groupSlug, 'owner_split' => $ownerSplit];
+            return ['doctor_share' => $share, 'counterpart_share' => $ownerSplit ? ($baseMinor - CompensationAllocation::minor($share)) / 100.0 : 0.0, 'currency' => $currency, 'patient_group_slug' => $groupSlug, 'owner_split' => $ownerSplit];
         }
 
         return ['visit_id' => $visit->getKey(), 'source_key' => 'visit-'.$visit->getKey(),
@@ -550,7 +576,7 @@ class DoctorCompensationCalculator
             'discount_total' => round($fullValue - $finalPayable, 2), 'final_payable' => $finalPayable,
             'paid_total' => $paid, 'outstanding_total' => $outstanding,
             'expense_total' => $expense, 'base_total' => $base,
-            'doctor_share' => $share, 'owner_split' => $ownerSplit,
+            'doctor_share' => $share, 'counterpart_share' => $ownerSplit ? ($baseMinor - CompensationAllocation::minor($share)) / 100.0 : 0.0, 'owner_split' => $ownerSplit,
             'owner_split_override' => $visit->owner_split_override];
     }
 
