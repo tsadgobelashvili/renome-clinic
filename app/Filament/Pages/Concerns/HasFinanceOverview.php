@@ -207,13 +207,17 @@ trait HasFinanceOverview
                 $query = $outflows->movements($this->dateFrom, $this->dateUntil, $this->businessSource, $this->cashDirection);
             }
             if ($query) {
-                $query = app(EntryDetails::class)->query($query, rsClassification: $this->overviewCard === 'expenses' && $this->expenseGrouping === 'direction')
-                    ->when($this->overviewSearch !== '', fn ($q) => $q->where(function ($q): void {
-                        $search = '%'.mb_strtolower($this->overviewSearch).'%';
-                        foreach (['detail_patient', 'detail_recipient', 'detail_notes', 'description'] as $field) {
-                            $q->orWhereRaw('LOWER('.$field.') LIKE ?', [$search]);
+                $query = app(EntryDetails::class)->query($query, rsClassification: $this->overviewCard === 'expenses' && $this->expenseGrouping === 'direction', searchable: $this->overviewCard === 'cash' && trim($this->overviewSearch) !== '')
+                    ->when(trim($this->overviewSearch) !== '', function ($q) {
+                        if ($this->overviewCard === 'cash') {
+                            return app(\App\Services\Finance\CashMovementSearch::class)->apply($q, $this->overviewSearch);
                         }
-                    }))
+                        return $q->where(function ($q) {
+                            foreach (['detail_patient', 'detail_recipient', 'detail_notes', 'description'] as $field) {
+                                $q->orWhereRaw('LOWER('.$field.') LIKE ?', ['%'.mb_strtolower($this->overviewSearch).'%']);
+                            }
+                        });
+                    })
                     ->when($this->overviewType !== '', fn ($q) => $q->where('detail_type', $this->overviewType))
                     ->when($this->overviewClassification !== '', fn ($q) => $q->where(fn ($q) => $q
                         ->whereRaw('LOWER(detail_category) LIKE ?', ['%'.mb_strtolower($this->overviewClassification).'%'])

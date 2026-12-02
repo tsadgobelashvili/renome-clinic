@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\DB;
 /** Adds presentation fields only. Every join targets a primary key; ledger amounts stay untouched. */
 final class EntryDetails
 {
-    public function query(Builder $entries, bool $rsClassification = false): Builder
+    public function query(Builder $entries, bool $rsClassification = false, bool $searchable = false): Builder
     {
         // Extract the ledger key once on the outer row, retaining indexed primary-key lookups.
         $id = fn (array $prefixes): string => 'CASE '.implode(' ', array_map(
@@ -65,6 +65,23 @@ final class EntryDetails
                 dt.from_amount AS detail_from_amount, dt.from_currency AS detail_from_currency,
                 dt.to_amount AS detail_to_amount, dt.to_currency AS detail_to_currency, dt.exchange_rate AS detail_rate");
 
+        if ($searchable) {
+            $query->leftJoin('purchase_products as search_product', 'search_product.id', '=', DB::raw('COALESCE(df.purchase_product_id, dt.purchase_product_id)'))
+                ->leftJoin('purchase_product_groups as search_group', 'search_group.id', '=', DB::raw('COALESCE(df.purchase_product_group_id, dt.purchase_product_group_id, search_product.purchase_product_group_id)'))
+                ->leftJoin('purchases as search_purchase', 'search_purchase.id', '=', 'df.purchase_id')
+                ->leftJoin('suppliers as search_supplier', 'search_supplier.id', '=', DB::raw('COALESCE(search_purchase.supplier_id, search_product.supplier_id)'))
+                ->leftJoin('salary_settlements as search_salary', 'search_salary.id', '=', DB::raw('COALESCE(df.salary_settlement_id, dt.salary_settlement_id)'))
+                ->leftJoin('doctors as search_doctor', 'search_doctor.id', '=', DB::raw('COALESCE(dv.doctor_id, dt.doctor_id, search_salary.doctor_id)'))
+                ->leftJoin('employee_salary_settlements as search_employee_salary', 'search_employee_salary.id', '=', 'df.employee_salary_settlement_id')
+                ->leftJoin('payroll_entries as search_payroll', 'search_payroll.id', '=', 'df.payroll_entry_id')
+                ->leftJoin('employee_advances as search_advance', 'search_advance.id', '=', DB::raw('COALESCE(dc.employee_advance_id, dt.employee_advance_id)'))
+                ->leftJoin('employees as search_employee', 'search_employee.id', '=', DB::raw('COALESCE(search_employee_salary.employee_id, search_payroll.employee_id, search_advance.employee_id)'))
+                ->leftJoin('lab_salary_settlements as search_lab_salary', 'search_lab_salary.id', '=', DB::raw('COALESCE(df.lab_salary_settlement_id, dt.lab_salary_settlement_id)'))
+                ->leftJoin('users as search_technician', 'search_technician.id', '=', 'search_lab_salary.technician_id')
+                ->addSelect('df.category as search_finance_category', 'dt.category as search_partner_category', 'dc.expense_category as search_cash_category', 'direction.classification_code as search_direction', 'subtype.classification_code as search_expense_type', 'dcat.name as search_category', 'dsub.name as search_subcategory', 'search_product.name as search_product', 'search_group.name as search_group', 'search_supplier.name as search_supplier',
+                    'search_technician.name as search_technician', 'sale.id as search_sale_id', 'search_purchase.id as search_purchase_id')
+                ->selectRaw("COALESCE(dp.payment_method, dr.payment_method, df.payment_method, dc.payment_method, 'cash') AS search_payment_method, TRIM(COALESCE(search_employee.first_name, '') || ' ' || COALESCE(search_employee.last_name, '')) AS search_employee, TRIM(COALESCE(search_doctor.first_name, '') || ' ' || COALESCE(search_doctor.last_name, '')) AS search_doctor");
+        }
         return DB::query()->fromSub($query, 'detailed_entries');
     }
 

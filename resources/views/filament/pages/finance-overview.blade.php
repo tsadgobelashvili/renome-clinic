@@ -47,7 +47,9 @@
             <div class="flex items-center justify-between gap-2"><h2 class="text-sm font-semibold">{{ __('finance-overview.'.$overviewCard) }}</h2><x-filament::button size="xs" color="gray" wire:click="selectOverviewCard('')">{{ __('bank.close') }}</x-filament::button></div>
             @if(in_array($overviewCard, ['cash', 'card', 'cash_outflow', 'revenue', 'expenses']))
             <div class="flex flex-wrap gap-2">
+                @if($overviewCard !== 'cash')
                 <label class="text-xs">ძებნა<input class="fi-input block" wire:model.live.debounce.400ms="overviewSearch" placeholder="პაციენტი, მიმღები, შენიშვნა"></label>
+                @endif
                 <label class="text-xs">კატეგორია / ქვეკატეგორია<input class="fi-input block" wire:model.live.debounce.400ms="overviewClassification"></label>
                 <label class="text-xs">ტიპი<select class="fi-select-input block" wire:model.live="overviewType">
                     <option value="">ყველა</option>
@@ -137,6 +139,11 @@
                 </div>
             @elseif($overviewCard === 'cash')
                 <div class="renome-visits-toolbar flex-wrap">
+                    <div class="relative flex items-center gap-2 rounded-lg border border-gray-200 px-2 dark:border-white/10">
+                        <x-filament::icon icon="heroicon-o-magnifying-glass" class="h-4 w-4 text-gray-400" />
+                        <input type="search" wire:model.live.debounce.300ms="overviewSearch" placeholder="ძებნა..." aria-label="ძებნა..." class="w-44 border-0 bg-transparent py-1.5 text-sm focus:ring-0" />
+                        @if($overviewSearch !== '')<button type="button" wire:click="$set('overviewSearch', '')" aria-label="ძებნის გასუფთავება"><x-filament::icon icon="heroicon-o-x-mark" class="h-4 w-4" /></button>@endif
+                    </div>
                     <label class="renome-visits-toolbar__doctor"><select wire:model.live="cashDirection" aria-label="{{ __('finance-overview.movements') }}">
                         @foreach(['all', 'inflow', 'outflow'] as $direction)<option value="{{ $direction }}">{{ __('finance-overview.cash_directions.'.$direction) }}</option>@endforeach
                     </select></label>
