@@ -143,7 +143,6 @@ class VisitForm
                 ...\App\Support\VisitWithoutPaymentFields::make(),
                 Toggle::make('is_historical')->label('ძველი გადახდა')->default(false)->live()
                     ->disabled(fn (Get $get) => (bool) $get('israeli_without_payment'))
-                    ->helperText('ფინანსებსა და ხელფასში ჩაითვლება. დღევანდელ და დახურულ სალაროს არ შეცვლის.')
                     ->visible(fn () => auth()->user()?->isOwner() || auth()->user()?->isAdministrator())
                     ->afterStateUpdated(function ($state, Get $get, Set $set): void {
                         if ($state && blank($get('payment_date'))) {
@@ -1704,7 +1703,6 @@ class VisitForm
             ->schema([
                 ...\App\Support\VisitPaymentAllocationFields::schema(),
                 \Filament\Forms\Components\Toggle::make('is_historical')->label('ძველი გადახდა')->default(false)->live()
-                    ->helperText('ძველი თარიღით დაემატება ფინანსებსა და ხელფასის დათვლას. სალაროს დღეებს არ შეცვლის.')
                     ->visible(fn () => auth()->user()?->isOwner() || auth()->user()?->isAdministrator()),
                 DatePicker::make('payment_date')->label('გადახდის რეალური თარიღი')->native(false)->displayFormat('d.m.Y')
                     ->default(fn ($livewire) => $livewire->form->getRawState()['visit_date'] ?? null)
