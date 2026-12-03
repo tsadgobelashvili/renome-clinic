@@ -127,7 +127,7 @@ class VisitsTable
                     ->weight(FontWeight::Medium),
 
                 TextColumn::make('remaining_amount')
-                    ->description(fn (Visit $record) => $record->israeli_without_payment ? __('visit-without-payment.status') : null)
+                    ->description(fn (Visit $record) => ! $showActualPaymentCurrency && $record->israeli_without_payment ? __('visit-without-payment.status') : null)
                     ->label('გადასახდელი')
                     ->width('120px')
                     ->alignEnd()
