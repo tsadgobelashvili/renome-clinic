@@ -16,6 +16,7 @@ use Illuminate\Validation\ValidationException;
 
 class Payment extends Model
 {
+    use \App\Models\Concerns\GuardsVisitPaymentMode;
     use SoftDeletes;
 
     public bool $skipDefaultSplit = false;

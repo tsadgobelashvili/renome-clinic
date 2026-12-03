@@ -13,6 +13,7 @@ class VisitPaymentRouting
     public function postCombined(Visit $visit, array $data, int $submission): void
     {
         $this->assertClaim($visit, $submission);
+        app(VisitWithoutPayment::class)->assertPaymentAllowed(Visit::whereKey($visit->id)->lockForUpdate()->firstOrFail());
         $sales = app(ProductSaleService::class);
         $items = filled($data['products'] ?? []) ? $sales->normalizeItems($data['products']) : [];
         $total = Money::decimal(collect($items)->sum('line_total'));
@@ -62,6 +63,7 @@ class VisitPaymentRouting
     {
         $this->assertClaim($visit, $submission);
         $visit = Visit::query()->lockForUpdate()->findOrFail($visit->id);
+        app(VisitWithoutPayment::class)->assertPaymentAllowed($visit);
         abort_if($visit->is_cancelled, 422);
         $processor = app(PaymentProcessor::class);
         $prepared = $processor->prepare($data['amount'], $rows, $visit->currency);

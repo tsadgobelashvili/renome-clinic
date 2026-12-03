@@ -26,6 +26,7 @@ use Illuminate\Support\Facades\Gate;
 
 class EditVisit extends EditRecord
 {
+    protected ?bool $hasDatabaseTransactions = true;
     protected static string $resource = VisitResource::class;
 
     protected function getRedirectUrl(): string
@@ -207,6 +208,7 @@ class EditVisit extends EditRecord
     public function getCurrentRemainingAmount(): ?float
     {
         $state = $this->form->getRawState();
+        if ($state['israeli_without_payment'] ?? false) { return 0.0; }
 
         if (blank($state['total_price'] ?? null)) {
             return null;
@@ -234,6 +236,7 @@ class EditVisit extends EditRecord
     protected function mutateFormDataBeforeSave(array $data): array
     {
         $state = $this->form->getRawState();
+        app(\App\Services\VisitWithoutPayment::class)->validateForm($state);
         VisitForm::validateVisitTypeItems((string) ($state['visit_type'] ?? 'treatment'), (array) ($state['treatmentCaseItems'] ?? []), 'data.treatmentCaseItems');
         VisitForm::validatePatientTreatmentRequirement(
             $state['patient_id'] ?? null,

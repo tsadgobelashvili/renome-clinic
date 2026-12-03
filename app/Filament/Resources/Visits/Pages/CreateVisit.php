@@ -40,6 +40,13 @@ class CreateVisit extends CreateRecord
 
     protected ?int $paymentSubmissionId = null;
 
+    public function clearPendingPaymentForWithoutPayment(): void
+    {
+        $state = $this->form->getRawState();
+        abort_unless(($state['israeli_without_payment'] ?? false) && ($state['confirm_clear_without_payment'] ?? false), 422);
+        $this->pendingPayment = null;
+    }
+
     public function mount(): void
     {
         parent::mount();
@@ -101,6 +108,13 @@ class CreateVisit extends CreateRecord
                 $this->record = app(\App\Services\VisitPaymentSubmission::class)->run($patientId,
                     [...$payment, 'visit_form' => $this->form->getRawState()], function (int $submission) use ($another) {
                         $this->paymentSubmissionId = $submission;
+                        parent::create($another);
+                        return $this->record;
+                    });
+            } elseif ($this->form->getRawState()['israeli_without_payment'] ?? false) {
+                $state = $this->form->getRawState();
+                $this->record = app(\App\Services\VisitPaymentSubmission::class)->run((int) $state['patient_id'],
+                    [...$state, 'payment_request_key' => $state['without_payment_request_key']], function () use ($another) {
                         parent::create($another);
                         return $this->record;
                     });
@@ -180,6 +194,7 @@ class CreateVisit extends CreateRecord
     protected function mutateFormDataBeforeCreate(array $data): array
     {
         $state = $this->form->getRawState();
+        app(\App\Services\VisitWithoutPayment::class)->validateForm($state, $this->pendingPayment);
         \App\Services\VisitDuplicateWarning::validate($state);
         unset($data['acknowledge_duplicate']);
         VisitForm::validateVisitTypeItems((string) ($state['visit_type'] ?? 'treatment'), (array) ($state['treatmentCaseItems'] ?? []), 'data.treatmentCaseItems');
@@ -227,6 +242,7 @@ class CreateVisit extends CreateRecord
 
     private function calculateRemainingAmount(): ?float
     {
+        if ($this->form->getRawState()['israeli_without_payment'] ?? false) { return 0.0; }
         $payable = $this->calculateFinalPayableAmount() + $this->pendingProductTotal($this->pendingPayment['products'] ?? []);
 
         if ($payable === null) {

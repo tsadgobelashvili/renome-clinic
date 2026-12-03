@@ -7,7 +7,7 @@
     <dl class="renome-patient-visit-summary">
         <div><dt>{{ __('patient-profile.date') }}</dt><dd>{{ $visit->visit_date?->format('d.m.Y') }} {{ substr((string) $visit->getAttribute('visit_time'), 0, 5) }}</dd></div>
         <div><dt>{{ __('patient-profile.doctor') }}</dt><dd>{{ $visit->doctor?->full_name ?? '—' }}</dd></div>
-        <div><dt>{{ __('patient-profile.status') }}</dt><dd>{{ __('patient-profile.'.$visit->visit_type) }} · {{ __('patient-profile.'.($visit->is_cancelled ? 'cancelled' : $visit->payment_status.'_status')) }}</dd></div>
+        <div><dt>{{ __('patient-profile.status') }}</dt><dd>{{ __('patient-profile.'.$visit->visit_type) }} · {{ $visit->israeli_without_payment && ! $visit->is_cancelled ? __('visit-without-payment.status') : __('patient-profile.'.($visit->is_cancelled ? 'cancelled' : $visit->payment_status.'_status')) }}</dd></div>
     </dl>
     <div class="renome-patient-visit-table">
         <table>

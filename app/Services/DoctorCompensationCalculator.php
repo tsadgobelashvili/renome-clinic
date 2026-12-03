@@ -442,7 +442,7 @@ class DoctorCompensationCalculator
         $fullValue = $work;
         $finalPayable = round(min($work, $visitFinalPayable * $eligibleRatio), 2);
         $paid = round(min($finalPayable, $visitPaid * $eligibleRatio), 2);
-        $outstanding = round(max($finalPayable - $paid, 0), 2);
+        $outstanding = $visit->israeli_without_payment ? 0.0 : round(max($finalPayable - $paid, 0), 2);
         $expense = round((float) $items->sum('direct_expense'), 2);
         $groupSlug = $compact ? $visit->salary_group : ($visit->patient?->patientGroup?->slug ?? PatientGroup::CLINIC_SLUG);
         $isPartner = $groupSlug === PatientGroup::ISRAEL_PARTNER_SLUG;
@@ -451,7 +451,7 @@ class DoctorCompensationCalculator
         $requiresSalaryApproval = $isFullDiscount && ! $isPartner && ! $ownerSplit;
         $salaryFromOriginalValue = $requiresSalaryApproval
             && $visitFinalPayable === 0.0 && $visitPaid === 0.0 && $work > 0;
-        $base = round(max(($ownerSplit ? $paid : ($isPartner ? $work : $paid)) - $expense, 0), 2);
+        $base = round(max(($ownerSplit ? $paid : ($isPartner ? ($visit->israeli_without_payment ? $finalPayable : $work) : $paid)) - $expense, 0), 2);
         if ($salaryFromOriginalValue) {
             $base = round(max($work - $expense, 0), 2);
         }
@@ -520,6 +520,7 @@ class DoctorCompensationCalculator
         $actual = count($approved) === count($exact) ? $potential : CompensationAllocation::allocate($approved);
         $shareMinor = array_sum($actual);
         $items = $items->map(fn ($item) => array_replace($item, [
+            ...($visit->israeli_without_payment ? ['outstanding_amount' => 0.0] : []),
             'potential_doctor_share' => $potential[$item['id']] / 100.0,
             'doctor_share' => ($actual[$item['id']] ?? 0) / 100.0,
             // Fractional earnings consumed by this target must not reappear as unsettled work.
@@ -537,7 +538,7 @@ class DoctorCompensationCalculator
             $eligibleValue = (float) $eligibleItems->sum('manipulation_total');
             $rate = (float) $visit->doctor->israeli_visit_salary_rate;
             $fixed = $visit->doctor->israeli_visit_salary_type === 'fixed';
-            $visitBasis = round(max(0, (float) $visit->total_price) * ($allValue > 0 ? $eligibleValue / $allValue : 1), 2);
+            $visitBasis = round(max(0, (float) ($visit->israeli_without_payment ? $visit->net_amount : $visit->total_price)) * ($allValue > 0 ? $eligibleValue / $allValue : 1), 2);
             $visitSalary = $fixed ? $rate : round($visitBasis * $rate / 100, 2);
             $alreadyPaid = (float) SalarySettlementItem::query()->where('visit_id', $visit->id)
                 ->whereHas('settlement', fn ($q) => $q->where('status', 'confirmed'))->sum('doctor_share');

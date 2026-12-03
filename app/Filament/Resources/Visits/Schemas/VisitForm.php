@@ -140,7 +140,9 @@ class VisitForm
                     ->deleteAction(fn (Action $action): Action => $action->iconButton()->color('danger')->tooltip('წაშლა')),
             ])->extraAttributes(['class' => 'renome-dashboard-new-visit-section']),
             Section::make('გადახდა')->compact()->schema([
+                ...\App\Support\VisitWithoutPaymentFields::make(),
                 Toggle::make('is_historical')->label('ძველი გადახდა')->default(false)->live()
+                    ->disabled(fn (Get $get) => (bool) $get('israeli_without_payment'))
                     ->helperText('ფინანსებსა და ხელფასში ჩაითვლება. დღევანდელ და დახურულ სალაროს არ შეცვლის.')
                     ->visible(fn () => auth()->user()?->isOwner() || auth()->user()?->isAdministrator())
                     ->afterStateUpdated(function ($state, Get $get, Set $set): void {
@@ -149,8 +151,8 @@ class VisitForm
                         }
                     }),
                 DatePicker::make('payment_date')->label('გადახდის რეალური თარიღი')->native(false)->displayFormat('d.m.Y')
-                    ->maxDate(today()->subDay())->required(fn (Get $get) => (bool) $get('is_historical'))
-                    ->visible(fn (Get $get) => (bool) $get('is_historical')),
+                    ->maxDate(today()->subDay())->required(fn (Get $get) => $get('is_historical') && ! $get('israeli_without_payment'))
+                    ->visible(fn (Get $get) => $get('is_historical') && ! $get('israeli_without_payment')),
 
                 Grid::make(['default' => 1, 'md' => 4])->schema([
                     TextInput::make('discount_percent')->label('ფასდაკლება (%)')->numeric()->minValue(0)->maxValue(100)
@@ -180,7 +182,7 @@ class VisitForm
                     'amount' => null,
                     'exchange_rate' => null,
                     'amount_manually_overridden' => false,
-                ]])->minItems(0)->live()
+                ]])->minItems(0)->live()->disabled(fn (Get $get) => (bool) $get('israeli_without_payment'))
                     ->afterStateUpdated(function (mixed $state, Set $set): void {
                         if (count((array) $state) > 1) {
                             $set('dashboard_payment_auto_sync', false);
@@ -219,9 +221,9 @@ class VisitForm
                     Placeholder::make('dashboard_paid')->label('გადახდილი')->content(fn (Get $get): string => self::dashboardPaymentSummary((array) $get('paymentSplits')))
                         ->extraAttributes(['class' => 'text-success-600']),
                     Placeholder::make('dashboard_remaining')->label('დარჩენილი')->content(fn (Get $get): string => Currency::format(
-                        app(PaymentProcessor::class)->remaining(self::dashboardFinalPayableFromGet($get), (array) $get('paymentSplits'), Currency::DEFAULT),
+                        $get('israeli_without_payment') ? 0 : app(PaymentProcessor::class)->remaining(self::dashboardFinalPayableFromGet($get), (array) $get('paymentSplits'), Currency::DEFAULT),
                     ))->extraAttributes(fn (Get $get): array => [
-                        'class' => app(PaymentProcessor::class)->remaining(
+                        'class' => ! $get('israeli_without_payment') && app(PaymentProcessor::class)->remaining(
                             self::dashboardFinalPayableFromGet($get),
                             (array) $get('paymentSplits'),
                             Currency::DEFAULT,
@@ -236,6 +238,7 @@ class VisitForm
     public static function createDashboardVisit(array $data): Visit
     {
         return app(\App\Services\VisitPaymentSubmission::class)->run((int) $data['patient_id'], $data, function (int $submission) use ($data): Visit {
+            app(\App\Services\VisitWithoutPayment::class)->validateForm($data);
             \App\Services\VisitDuplicateWarning::validate($data);
             $items = collect($data['treatmentCaseItems'] ?? [])->filter(fn (array $item): bool => filled($item['treatment_case_id'] ?? null)
                 || filled($item['custom_service_name'] ?? null))->values();
@@ -250,6 +253,7 @@ class VisitForm
             );
             $visit = Visit::create([
                 'patient_id' => $data['patient_id'], 'doctor_id' => $data['doctor_id'],
+                'israeli_without_payment' => (bool) ($data['israeli_without_payment'] ?? false),
                 'visit_date' => $data['visit_date'], 'visit_type' => $visitType,
                 'consultation_source' => $visitType === 'consultation' ? ($data['consultation_source'] ?? 'our_patient') : null,
                 'consultation_fee' => 0,
@@ -486,7 +490,7 @@ class VisitForm
 
     private static function syncDashboardDefaultPayment(Get $get, Set $set): void
     {
-        if (! ($get('dashboard_payment_auto_sync') ?? true)) {
+        if ($get('israeli_without_payment') || ! ($get('dashboard_payment_auto_sync') ?? true)) {
             return;
         }
 
@@ -664,6 +668,7 @@ class VisitForm
     public static function configure(Schema $schema): Schema
     {
         return $schema->components([
+            Hidden::make('without_payment_request_key')->default(fn () => (string) \Illuminate\Support\Str::uuid())->dehydrated(false),
             Group::make([
                 self::patientSelect(),
                 self::doctorSelect(),
@@ -998,6 +1003,7 @@ class VisitForm
                         (float) ($get('consultation_fee') ?? 0),
                     ))->columnSpan(['default' => 1, 'lg' => 2]),
                 Hidden::make('currency')->default(Currency::DEFAULT)->live(),
+                ...\App\Support\VisitWithoutPaymentFields::make(),
                 Group::make([
                     TextInput::make('discount_value')->label('ფასდაკლება')->numeric()->minValue(0)
                         ->step(0.01)->default(0)->required()->live(onBlur: true)
@@ -1052,7 +1058,7 @@ class VisitForm
                                 : 'text-success-600 dark:text-success-400',
                         ])
                         ->columnSpan(['default' => 1, 'sm' => 2]),
-                    Actions::make([self::paymentAction()])->columnSpan(['default' => 1, 'sm' => 1]),
+                    Actions::make([self::paymentAction()->disabled(fn (Get $get) => (bool) $get('israeli_without_payment'))])->columnSpan(['default' => 1, 'sm' => 1]),
                     Placeholder::make('staged_payment_summary')->label('გადახდის მეთოდი')
                         ->content(fn ($livewire): string => method_exists($livewire, 'getStagedPaymentSummary')
                             ? $livewire->getStagedPaymentSummary()

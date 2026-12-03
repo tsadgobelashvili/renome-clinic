@@ -11,6 +11,7 @@ use Illuminate\Validation\ValidationException;
 
 class PartnerPatientPayment extends Model
 {
+    use \App\Models\Concerns\GuardsVisitPaymentMode;
     use \Illuminate\Database\Eloquent\SoftDeletes;
     protected $fillable = [
         'visit_id',

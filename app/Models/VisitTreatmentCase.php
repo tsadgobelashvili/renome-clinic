@@ -148,6 +148,10 @@ class VisitTreatmentCase extends Model
             $visit = $item->visit()->first();
             $treatmentCase = $item->treatmentCase()->first();
 
+            if ($visit?->israeli_without_payment && $treatmentCase?->category === 'tomography') {
+                throw ValidationException::withMessages(['israeli_without_payment' => __('visit-without-payment.ineligible')]);
+            }
+
             if ((! $visit) || (filled($item->treatment_case_id) && (! $treatmentCase))) {
                 throw ValidationException::withMessages([
                     'treatment_case_id' => 'არჩეული მკურნალობის კატალოგის ჩანაწერი ვერ მოიძებნა.',

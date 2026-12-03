@@ -39,6 +39,7 @@ class Visit extends Model
     ];
 
     protected $fillable = [
+        'israeli_without_payment',
         'patient_id',
         'doctor_id',
         'visit_date',
@@ -69,6 +70,7 @@ class Visit extends Model
     protected function casts(): array
     {
         return [
+            'israeli_without_payment' => 'boolean',
             'visit_date' => 'date',
             'consultation_fee' => 'decimal:2',
             'total_price' => 'decimal:2',
@@ -76,6 +78,22 @@ class Visit extends Model
             'discount_value' => 'decimal:2',
             'cancelled_at' => 'datetime',
         ];
+    }
+
+    public function save(array $options = [])
+    {
+        if (! $this->israeli_without_payment && (! $this->exists || ! $this->isDirty('israeli_without_payment'))) {
+            return parent::save($options);
+        }
+
+        return \App\Services\IsraeliFinanceBalanceLock::transaction(function () use ($options) {
+            // Same order as salary finalization; mode changes cannot race a finalized snapshot.
+            Doctor::whereKey(array_filter([$this->doctor_id, $this->getOriginal('doctor_id')]))->orderBy('id')->lockForUpdate()->get();
+            $stored = $this->exists ? self::withCancelled()->whereKey($this->id)->lockForUpdate()->firstOrFail() : null;
+            app(\App\Services\VisitWithoutPayment::class)->validateVisit($this, $stored);
+
+            return parent::save($options);
+        });
     }
 
     protected static function booted(): void
@@ -406,6 +424,7 @@ class Visit extends Model
 
     public function getRemainingAmountAttribute(): ?float
     {
+        if ($this->israeli_without_payment) { return 0.0; }
         if ($this->net_amount === null) {
             return null;
         }
@@ -420,6 +439,7 @@ class Visit extends Model
 
     public function getPaymentStatusAttribute(): string
     {
+        if ($this->israeli_without_payment) { return 'without_payment'; }
         if ($this->net_amount === null) {
             return 'unpriced';
         }

@@ -83,7 +83,7 @@
             </div>
         </div>
         <div class="rounded-lg border border-gray-200 p-3 dark:border-white/10">
-            <div class="text-xs text-gray-500">გადასახდელი</div>
+            <div class="text-xs text-gray-500">{{ $visit->israeli_without_payment ? __('visit-without-payment.status') : 'გადასახდელი' }}</div>
             <div @class([
                 'mt-1 text-sm font-semibold tabular-nums',
                 'text-rose-600' => (float) $visit->remaining_amount > 0,

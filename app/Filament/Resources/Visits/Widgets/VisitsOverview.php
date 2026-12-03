@@ -79,6 +79,7 @@ class VisitsOverview extends StatsOverviewWidget
                 $join->on('visit_payments.visit_id', '=', 'visits.id')
                     ->on('visit_payments.currency', '=', 'visits.currency');
             })
+            ->where('visits.israeli_without_payment', false)
             ->selectRaw('visits.currency, SUM(CASE WHEN (COALESCE(visits.total_price, 0) - COALESCE(visits.discount_amount, 0) - COALESCE(visit_payments.paid_total, 0)) > 0 THEN (COALESCE(visits.total_price, 0) - COALESCE(visits.discount_amount, 0) - COALESCE(visit_payments.paid_total, 0)) ELSE 0 END) AS amount')
             ->groupBy('visits.currency')
             ->get();

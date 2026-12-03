@@ -58,6 +58,7 @@ class VisitsRelationManager extends RelationManager
                 TextColumn::make('payment_status')
                     ->label('სტატუსი')
                     ->formatStateUsing(fn (string $state): string => match ($state) {
+                        'without_payment' => __('visit-without-payment.status'),
                         'paid' => 'გადახდილია',
                         'free' => 'უფასოა',
                         'unpriced' => 'ფასი არაა',
