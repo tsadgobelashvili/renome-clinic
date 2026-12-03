@@ -14,7 +14,7 @@ final class VisitWithoutPaymentFields
     {
         return [
             Toggle::make('israeli_without_payment')->label(__('visit-without-payment.label'))
-                ->helperText(__('visit-without-payment.help'))->default(false)->live()->columnSpanFull()
+                ->default(false)->live()->columnSpanFull()
                 ->visible(fn (Get $get) => $get('israeli_without_payment') || app(VisitWithoutPayment::class)->eligible([
                     'patient_id' => $get('patient_id'), 'visit_type' => $get('visit_type'), 'treatmentCaseItems' => $get('treatmentCaseItems'),
                 ]))
