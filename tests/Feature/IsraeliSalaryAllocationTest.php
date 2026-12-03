@@ -141,6 +141,34 @@ test('allocation UI replaces the single currency and can pay a remaining salary 
     expect($this->service->remaining($settlement))->toBe(0.0);
 });
 
+test('GEL allocation modal accepts held cash alongside Israeli finance and history names its source', function () {
+    app(FinanceManager::class)->create(['type' => 'income', 'category' => 'other_income', 'amount' => 1000,
+        'currency' => 'GEL', 'payment_method' => 'cash', 'cash_source' => 'current_cashier', 'transaction_date' => today()->subDay()]);
+    \App\Models\CashboxDay::whereDate('date', today()->subDay())->update(['status' => 'closed',
+        'actual_closing_balance' => 1000, 'carry_forward_balance' => 0]);
+    $page = Livewire::test(DoctorCompensation::class)->call('openDoctorSalary', $this->doctor->id, 'israeli')
+        ->set('mountedActions.0.data.allocations', [allocationRow('israeli', 'GEL', 4700), allocationRow('withdrawn_cash', 'GEL', 500)])
+        ->assertMountedActionModalSee(FinanceTransaction::CASH_SOURCES['withdrawn_cash'])
+        ->callMountedAction()->assertHasNoActionErrors();
+    expect(SalaryPayout::sole()->allocations)->toHaveCount(2)
+        ->and(FinanceTransaction::whereNotNull('salary_payout_allocation_id')->sole()->cash_source)->toBe('withdrawn_cash')
+        ->and(app(FinanceUsdUsageService::class)->cashBalances('israeli')['GEL'])->toBe(5300.0)
+        ->and(app(CashboxManager::class)->availableCashForOpening(app(CashboxManager::class)->today())['GEL'])->toBe(500.0);
+    $page->call('openDoctorSalary', $this->doctor->id, 'israeli')
+        ->call('toggleDoctorSalaryHistory', $this->doctor->id)
+        ->assertMountedActionModalSee(FinanceTransaction::CASH_SOURCES['withdrawn_cash']);
+});
+
+test('switching an allocation from GEL held cash to USD restores the Israeli source', function () {
+    Livewire::test(DoctorCompensation::class)->call('openDoctorSalary', $this->doctor->id, 'israeli')
+        ->set('mountedActions.0.data.allocations', [allocationRow('withdrawn_cash', 'GEL', 5200)])
+        ->set('mountedActions.0.data.allocations.0.currency', 'USD')
+        ->assertSet('mountedActions.0.data.allocations.0.source', 'israeli')
+        ->callMountedAction()->assertHasNoActionErrors();
+    expect(SalaryPayout::sole()->allocations->sole()->source)->toBe('israeli')
+        ->and(FinanceTransaction::whereNotNull('salary_payout_allocation_id')->count())->toBe(0);
+});
+
 test('a fresh request cannot refinalize work and a rounded remainder creates only its excess credit', function () {
     $first = ($this->pay)([allocationRow('israeli', 'GEL', 3000)]);
     expect(fn () => ($this->pay)([allocationRow('israeli', 'GEL', 3000)]))->toThrow(ValidationException::class);

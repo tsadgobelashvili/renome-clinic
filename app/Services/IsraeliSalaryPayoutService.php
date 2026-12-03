@@ -3,11 +3,13 @@
 namespace App\Services;
 
 use App\Models\Doctor;
+use App\Models\FinanceTransaction;
 use App\Models\PartnerFinanceTransaction;
 use App\Models\PatientGroup;
 use App\Models\SalaryPayout;
 use App\Models\SalarySettlement;
 use App\Models\User;
+use App\Support\CashboxManager;
 use App\Support\Money;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
@@ -105,7 +107,22 @@ class IsraeliSalaryPayoutService
         // Same shared locks and balance services as existing salary cash funding.
         $method = $settlement->israeli_payment_method ?? 'cash';
         validator(['method' => $method], ['method' => 'required|in:cash,bank_transfer'])->validate();
-        $required = collect($rows)->groupBy('currency')->map(fn ($rows) => round($rows->sum('amount'), 2));
+        $withdrawn = collect($rows)->where('source', 'withdrawn_cash')->sum('amount');
+        if ($withdrawn > 0) {
+            // Existing held-cash consumers lock today's drawer too. Hold it through posting/carry.
+            // Lock order: Israeli balance anchor, doctor/settlement, drawer; never invert it.
+            $cashbox = app(CashboxManager::class);
+            $day = $cashbox->today();
+            $day = $day->newQuery()->whereKey($day->id)->lockForUpdate()->firstOrFail();
+            $available = min($cashbox->availableCashForOpening($day)['GEL'],
+                app(FinanceUsdUsageService::class)->cashBalances('clinic')['GEL']);
+            if (Money::minorUnits($withdrawn) > Money::minorUnits($available)) {
+                throw ValidationException::withMessages(['allocations' => __('salary-payout.insufficient', [
+                    'source' => FinanceTransaction::CASH_SOURCES['withdrawn_cash'], 'currency' => 'GEL',
+                ])]);
+            }
+        }
+        $required = collect($rows)->where('source', 'israeli')->groupBy('currency')->map(fn ($rows) => round($rows->sum('amount'), 2));
         $account = $method === 'cash' ? 'cash' : 'bank';
         $balances = app(PartnerFinanceSummary::class)->accountBalances()[$account];
         $availableCash = $method === 'cash' ? app(FinanceUsdUsageService::class)->cashBalances('israeli') : $balances;
@@ -125,6 +142,15 @@ class IsraeliSalaryPayoutService
         foreach ($rows as $row) {
             $allocation = $payout->allocations()->create($row);
             $description = __('salary-payout.title').' — '.$settlement->doctor->full_name.' #'.$settlement->id;
+            if ($row['source'] === 'withdrawn_cash') {
+                app(FinanceManager::class)->create([
+                    'salary_payout_allocation_id' => $allocation->id, 'type' => 'expense', 'transaction_date' => now(),
+                    'category' => 'salary', 'description' => $description, 'amount' => $row['amount'], 'currency' => 'GEL',
+                    'payment_method' => 'cash', 'cash_source' => 'withdrawn_cash', 'funding_source' => 'clinic',
+                    'created_by' => $actor->id,
+                ]);
+                continue;
+            }
             PartnerFinanceTransaction::create(['salary_payout_allocation_id' => $allocation->id,
                     'source' => 'israeli', 'type' => 'expense', 'category' => 'doctor_salary', 'transacted_at' => now(), 'from_account' => $method === 'cash' ? 'cash' : 'bank',
                     'amount' => $row['amount'], 'currency' => $row['currency'], 'exchange_rate' => $row['exchange_rate'],
@@ -142,13 +168,16 @@ class IsraeliSalaryPayoutService
         abort_unless($actor->isOwner() || $actor->isAdministrator(), 403);
         validator(['allocations' => $rows, 'request_key' => $key], [
             'request_key' => 'required|uuid', 'allocations' => (($deductExternal || $allowEmpty) ? 'present|array|max:20' : 'required|array|min:1|max:20'),
-            'allocations.*.source' => 'required|in:israeli', 'allocations.*.currency' => 'required|in:GEL,USD',
+            'allocations.*.source' => 'required|in:israeli,withdrawn_cash', 'allocations.*.currency' => 'required|in:GEL,USD',
             'allocations.*.amount' => 'required|numeric|gt:0|max:99999999999.99|decimal:0,2',
         ])->validate();
         $result = [];
         foreach ($rows as $index => $row) {
             if ($row['currency'] === 'USD') {
-                validator(['allocations' => [$index => $row]], ["allocations.$index.exchange_rate" => 'required|numeric|gt:0|max:99999999|decimal:0,6'])->validate();
+                validator(['allocations' => [$index => $row]], [
+                    "allocations.$index.source" => 'in:israeli',
+                    "allocations.$index.exchange_rate" => 'required|numeric|gt:0|max:99999999|decimal:0,6',
+                ])->validate();
             }
             $row = ['source' => $row['source'], 'currency' => $row['currency'], 'amount' => round((float) $row['amount'], 2),
                 'exchange_rate' => $row['currency'] === 'USD' ? round((float) $row['exchange_rate'], 6) : null];

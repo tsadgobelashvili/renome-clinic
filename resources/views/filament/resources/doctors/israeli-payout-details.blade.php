@@ -17,7 +17,7 @@
                 <span>{{ __('israeli-payout-history.currency') }}: {{ $payment['currency'] }}</span>
                 <span>{{ __('israeli-payout-history.method') }}: {{ $payment['method'] ? __('israeli-payout-history.'.($payment['method'] === 'bank_transfer' ? 'bank' : $payment['method'])) : __('israeli-payout-history.unknown') }}</span>
                 <strong class="tabular-nums">{{ \App\Support\Currency::format($payment['amount'], $payment['currency']) }}</strong>
-                @if($payment['funding'])<span>{{ __('israeli-payout-history.funding') }}: {{ __('israeli-payout-history.'.$payment['funding']) }}</span>@endif
+                @if($payment['funding'])<span>{{ __('israeli-payout-history.funding') }}: {{ $payment['funding'] === 'withdrawn_cash' ? \App\Models\FinanceTransaction::CASH_SOURCES['withdrawn_cash'] : __('israeli-payout-history.'.$payment['funding']) }}</span>@endif
                 @if($payment['rate'] !== null)<span>{{ __('israeli-payout-history.rate') }}: {{ rtrim(rtrim((string) $payment['rate'], '0'), '.') }}</span>@endif
                 @if(isset($payment['equivalent']))<span>{{ __('israeli-payout-history.equivalent') }}: {{ \App\Support\Currency::format($payment['equivalent'], 'GEL') }}</span>@endif
             </div>

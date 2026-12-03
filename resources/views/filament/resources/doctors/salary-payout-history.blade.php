@@ -29,7 +29,7 @@
                     @endforeach
                 @endif
                 @foreach($payout->allocations as $allocation)
-                    <div class="mt-1">{{ \App\Support\Currency::format($allocation->amount, $allocation->currency) }} · {{ __('salaries.'.$allocation->source) }} @if($allocation->currency === 'USD') · {{ __('salary-payout.rate') }} {{ rtrim(rtrim($allocation->exchange_rate, '0'), '.') }} @endif · {{ \App\Support\Currency::format($allocation->gel_equivalent, 'GEL') }}</div>
+                    <div class="mt-1">{{ \App\Support\Currency::format($allocation->amount, $allocation->currency) }} · {{ $allocation->source === 'withdrawn_cash' ? \App\Models\FinanceTransaction::CASH_SOURCES['withdrawn_cash'] : __('salaries.'.$allocation->source) }} @if($allocation->currency === 'USD') · {{ __('salary-payout.rate') }} {{ rtrim(rtrim($allocation->exchange_rate, '0'), '.') }} @endif · {{ \App\Support\Currency::format($allocation->gel_equivalent, 'GEL') }}</div>
                 @endforeach
             @endforeach
         </details>
