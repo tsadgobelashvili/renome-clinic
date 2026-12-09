@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Enums\PaymentMethod;
 use App\Models\Payment;
+use App\Models\Visit;
 use Filament\Support\View\ComponentAttributeBag;
 use Illuminate\Support\Collection;
 use Illuminate\Support\HtmlString;
@@ -15,17 +16,20 @@ class PaymentPresentation
     {
         $payments = collect($payments);
         $routed = \Illuminate\Support\Facades\DB::table('visit_payment_allocations')->whereIn('payment_id', $payments->pluck('id'))
-            ->where('bucket', 'ct')->pluck('payment_id')->flip();
+            ->pluck('bucket', 'payment_id');
         $totals = [];
         foreach ($payments as $payment) {
             $visit = $payment->visit;
             if (! $visit) {
                 continue;
             }
-            if (isset($routed[$payment->id])) {
+            if (($routed[$payment->id] ?? null) === 'ct') {
                 foreach (self::amountsByCurrency([$payment]) as $currency => $amount) {
                     $totals[$currency] = ($totals[$currency] ?? 0) + $amount;
                 }
+                continue;
+            }
+            if (($routed[$payment->id] ?? null) === 'treatment') {
                 continue;
             }
             $all = $tomography = 0.0;
@@ -56,7 +60,24 @@ class PaymentPresentation
     /** @param iterable<int, Payment> $payments */
     public static function methodAmountsHtml(iterable $payments, string $fallbackCurrency = Currency::DEFAULT): HtmlString
     {
-        $parts = self::components($payments)->map(function (array $component): string {
+        return self::componentsHtml(self::components($payments), $fallbackCurrency);
+    }
+
+    public static function visitMethodAmountsHtml(Visit $visit): HtmlString
+    {
+        $clinic = self::components($visit->payments->unique('id')->filter(fn (Payment $payment): bool => ! $payment->trashed()));
+        $israeli = $visit->israeliReceipts->unique('id')
+            ->filter(fn ($receipt): bool => ! $receipt->trashed() && ! $receipt->cancelled_at
+                && (int) $receipt->patient_id === (int) $visit->patient_id)
+            ->map(fn ($receipt): array => ['method' => $receipt->payment_method,
+                'currency' => $receipt->currency, 'amount' => (float) $receipt->amount]);
+
+        return self::componentsHtml(self::groupComponents($clinic->concat($israeli)), $visit->currency);
+    }
+
+    private static function componentsHtml(Collection $components, string $fallbackCurrency): HtmlString
+    {
+        $parts = $components->map(function (array $component): string {
             $method = PaymentMethod::normalize($component['method']);
             $label = PaymentMethod::labelFor($method);
             $icon = match ($method) {
@@ -104,8 +125,12 @@ class PaymentPresentation
                     'currency' => $payment->currency,
                     'amount' => (float) $payment->amount,
                 ]];
-            })
-            ->groupBy(fn (array $row): string => $row['method'].'|'.$row['currency'])
+            })->pipe(fn (Collection $rows): Collection => self::groupComponents($rows));
+    }
+
+    private static function groupComponents(Collection $rows): Collection
+    {
+        return $rows->groupBy(fn (array $row): string => PaymentMethod::normalize($row['method']).'|'.$row['currency'])
             ->map(fn (Collection $rows): array => [
                 'method' => $rows->first()['method'],
                 'currency' => $rows->first()['currency'],

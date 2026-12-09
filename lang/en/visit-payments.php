@@ -1,7 +1,7 @@
 <?php
 
 return [
-    'ct' => 'CT payment → Clinic Cash', 'treatment' => 'Other treatment payment → Israeli Finance',
+    'ct' => 'CT payment → Clinic Finance', 'treatment' => 'Other treatment payment → Clinic Finance',
     'ct_discount' => 'CT share of the visit discount',
     'allocation_help' => 'Enter both service allocations in the visit currency; exclude retail products. Their sum must equal the service payment. Payment rows fund CT first in the listed order, then other treatments.',
     'invalid_allocation' => 'Specify an exact CT / other treatment allocation and discount allocation. The amounts must reconcile with the service payment.',

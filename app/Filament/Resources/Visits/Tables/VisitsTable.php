@@ -114,13 +114,14 @@ class VisitsTable
                         : Currency::format($state, $record->currency)),
 
                 TextColumn::make('paid_amount')
+                    ->state(fn (Visit $record) => $showActualPaymentCurrency ? 0 : $record->paid_amount)
                     ->label('გადახდილი')
                     ->width('110px')
                     ->alignEnd()
                     ->extraHeaderAttributes(['class' => 'renome-financial-header'])
                     ->extraCellAttributes(['class' => 'renome-financial-cell whitespace-nowrap'])
                     ->formatStateUsing(fn ($state, Visit $record) => $showActualPaymentCurrency
-                        ? PaymentPresentation::methodAmountsHtml($record->payments, $record->currency)
+                        ? PaymentPresentation::visitMethodAmountsHtml($record)
                         : Currency::format($state, $record->currency))
                     ->html($showActualPaymentCurrency)
                     ->color('success')

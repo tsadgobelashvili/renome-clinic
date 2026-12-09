@@ -111,7 +111,9 @@ test('Israeli visit cancellation voids only linked receipts and retains their au
     $this->patient->update(['patient_group_id' => \App\Models\PatientGroup::israelPartnerId()]);
     $recorder = app(\App\Services\PartnerVisitPaymentRecorder::class);
     $rows = [['payment_method' => 'cash', 'amount' => 200, 'currency' => 'GEL']];
-    $recorder->record($this->patient->fresh(), $rows, '2026-09-19', $this->visit->id, (string) \Illuminate\Support\Str::uuid());
+    // A receipt written by the historical Israeli visit route, before Clinic routing.
+    $this->patient->partnerPayments()->create(['visit_id' => $this->visit->id, 'amount' => 200,
+        'currency' => 'GEL', 'payment_method' => 'cash', 'paid_at' => '2026-09-19']);
     $recorder->record($this->patient->fresh(), $rows, '2026-09-19', requestKey: (string) \Illuminate\Support\Str::uuid());
     app(\App\Services\VisitCancellationService::class)->cancel($this->visit, auth()->user(), 'Duplicate');
     expect(\App\Models\PartnerPatientPayment::count())->toBe(1)

@@ -63,13 +63,14 @@ class Dashboard extends BaseDashboard implements HasTable
             VisitResource::getUrl('create', ['return' => 'dashboard']),
             todayByDefault: true,
         )
-            ->query(fn (): Builder => Visit::query())
+            ->query(fn (): Builder => Visit::query()->withRoutedPaidAmount())
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with([
-                'patient',
+                'patient.patientGroup',
                 'patient.treatmentEstimates',
                 'doctor',
                 'treatmentCaseItems.treatmentCase',
                 'payments.splits',
+                'israeliReceipts',
             ]))
             ->recordUrl(null)
             ->recordAction('visitDetails')

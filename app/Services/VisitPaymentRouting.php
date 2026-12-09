@@ -52,6 +52,9 @@ class VisitPaymentRouting
 
     public function paid(Visit $visit): float
     {
+        if (array_key_exists('routed_paid_amount', $visit->getAttributes())) {
+            return Money::decimal($visit->getAttribute('routed_paid_amount'));
+        }
         $clinic = (float) $visit->payments()->where('currency', $visit->currency)->sum('amount');
         $partner = DB::table('visit_payment_allocations as a')->join('partner_patient_payments as p', 'p.id', '=', 'a.partner_patient_payment_id')
             ->where('a.visit_id', $visit->id)->whereNull('p.deleted_at')->where('a.currency', $visit->currency)->sum('a.settled_amount');
@@ -137,17 +140,12 @@ class VisitPaymentRouting
                 'bucket' => $israel && $gross['ct'] > 0 ? 'ct' : 'clinic', 'settled_amount' => $ctAmount]);
         }
         if ($otherAmount > 0) {
-            $before = $visit->patient->partnerPayments()->where('visit_id', $visit->id)->pluck('id');
-            app(PartnerVisitPaymentRecorder::class)->recordAllocated($visit->patient, $partition['service'], $history['is_historical'] ? $history['payment_date'] : null, $visit->id, $submission);
-            $created = $visit->patient->partnerPayments()->where('visit_id', $visit->id)->whereNotIn('id', $before)->orderBy('id')->get();
-            $left = Money::minorUnits($otherAmount);
-            foreach ($created as $index => $receipt) {
-                $row = $partition['service'][$index];
-                $value = $index === $created->count() - 1 ? $left : min($left, Money::minorUnits($processor->distributedAmount([$row], $visit->currency)));
-                DB::table('visit_payment_allocations')->insert([...$base, 'partner_patient_payment_id' => $receipt->id,
-                    'bucket' => 'treatment', 'settled_amount' => $value / 100]);
-                $left -= $value;
-            }
+            // Visit receipts are additional services, including for Israeli patients.
+            // Main treatment-plan receipts remain owned by Israeli Finance's explicit entry flow.
+            $payment = $processor->process(['visit_id' => $visit->id, 'amount' => $otherAmount,
+                'currency' => $visit->currency, ...$history], $partition['service']);
+            DB::table('visit_payment_allocations')->insert([...$base, 'payment_id' => $payment->id,
+                'bucket' => 'treatment', 'settled_amount' => $otherAmount]);
         }
     }
 

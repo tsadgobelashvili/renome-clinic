@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 
@@ -322,6 +323,24 @@ class Visit extends Model
     public function payments(): HasMany
     {
         return $this->hasMany(Payment::class);
+    }
+
+    /** Display historical linked Israeli receipts without changing settlement or debt rules. */
+    public function israeliReceipts(): HasMany
+    {
+        return $this->hasMany(PartnerPatientPayment::class)->whereNull('cancelled_at');
+    }
+
+    /** Batch the existing CT settlement calculation for the Dashboard table. */
+    public function scopeWithRoutedPaidAmount(Builder $query): Builder
+    {
+        return $query->addSelect(['routed_paid_amount' => DB::query()->selectRaw("
+            COALESCE((SELECT SUM(p.amount) FROM payments p
+                WHERE p.visit_id = visits.id AND p.currency = visits.currency AND p.deleted_at IS NULL), 0)
+            + COALESCE((SELECT SUM(a.settled_amount) FROM visit_payment_allocations a
+                JOIN partner_patient_payments pp ON pp.id = a.partner_patient_payment_id
+                WHERE a.visit_id = visits.id AND a.currency = visits.currency AND pp.deleted_at IS NULL), 0)
+        ")]);
     }
 
     public function productSales(): HasMany

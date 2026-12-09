@@ -98,17 +98,17 @@ test('resource creation and EditVisit route Israeli CT through the Clinic proces
         ->and($visit->fresh()->remaining_amount)->toBe(20.0);
 });
 
-test('explicit mixed partial allocations reach the selected ledgers exactly once', function () {
+test('explicit mixed partial allocations reach Clinic Finance exactly once', function () {
     $visit = ($this->makeVisit)(120, 180);
     $key = (string) Str::uuid();
     ($this->pay)($visit, 100, ['payment_request_key' => $key, 'ct_payment_amount' => 70, 'treatment_payment_amount' => 30]);
     ($this->pay)($visit, 100, ['payment_request_key' => $key, 'ct_payment_amount' => 70, 'treatment_payment_amount' => 30]);
     expect($visit->fresh()->paid_amount)->toBe(100.0)->and($visit->fresh()->remaining_amount)->toBe(200.0);
     ($this->pay)($visit, 200, ['ct_payment_amount' => 50, 'treatment_payment_amount' => 150]);
-    expect((float) Payment::sum('amount'))->toBe(120.0)->and((float) PartnerPatientPayment::sum('amount'))->toBe(180.0)
-        ->and((float) CashboxTransaction::sum('amount'))->toBe(120.0)->and(FinanceTransaction::count())->toBe(0)
+    expect((float) Payment::sum('amount'))->toBe(300.0)->and(PartnerPatientPayment::count())->toBe(0)
+        ->and((float) CashboxTransaction::sum('amount'))->toBe(300.0)->and(FinanceTransaction::count())->toBe(0)
         ->and($visit->fresh()->paid_amount)->toBe(300.0)->and($visit->fresh()->remaining_amount)->toBe(0.0)
-        ->and(app(PartnerFinanceSummary::class)->currentCashTotals()['GEL'])->toBe(180.0);
+        ->and(app(PartnerFinanceSummary::class)->currentCashTotals()['GEL'])->toBe(0.0);
 });
 
 test('missing mismatched or excessive mixed allocations roll back both ledgers', function (array $allocation) {
@@ -134,17 +134,18 @@ test('mixed discounts require an explicit CT discount share and preserve exact n
         'splits' => [['amount' => 108, 'currency' => 'USD', 'exchange_rate' => 2.5, 'payment_method' => 'cash']]];
     expect(fn () => ($this->pay)($visit, 270, $data))->toThrow(ValidationException::class);
     ($this->pay)($visit, 270, [...$data, 'ct_discount_amount' => 20]);
-    expect((float) CashboxTransaction::sole()->amount)->toBe(40.0)->and((float) PartnerPatientPayment::sole()->amount)->toBe(68.0)
+    expect((float) CashboxTransaction::sum('amount'))->toBe(108.0)->and(PartnerPatientPayment::count())->toBe(0)
+        ->and(\App\Support\PaymentPresentation::tomographyAmountsByCurrency(Payment::with(['splits', 'visit.treatmentCaseItems.treatmentCase'])->get())->all())->toBe(['USD' => 40.0])
         ->and($visit->fresh()->paid_amount)->toBe(270.0)->and($visit->fresh()->net_amount)->toBe(270.0);
 });
 
-test('genuine non CT Israeli treatment retains Israeli Finance routing with request idempotency', function () {
+test('non CT Israeli visit payments reach Clinic Finance with request idempotency', function () {
     $visit = ($this->makeVisit)(0, 180);
     $key = (string) Str::uuid();
     ($this->pay)($visit, 90, ['payment_request_key' => $key]);
     ($this->pay)($visit, 90, ['payment_request_key' => $key]);
-    expect(PartnerPatientPayment::count())->toBe(1)->and((float) PartnerPatientPayment::sole()->amount)->toBe(90.0)
-        ->and(Payment::count())->toBe(0)->and(CashboxTransaction::count())->toBe(0);
+    expect(PartnerPatientPayment::count())->toBe(0)->and((float) Payment::sole()->amount)->toBe(90.0)
+        ->and(CashboxTransaction::count())->toBe(1)->and($visit->fresh()->remaining_amount)->toBe(0.0);
 });
 
 test('ambiguous historical Israeli CT receipts are preserved and cannot provoke another automatic payment', function () {
@@ -171,7 +172,7 @@ test('mixed Dashboard payments require visible explicit allocations and never de
         ->callMountedAction()->assertHasActionErrors(['ct_payment_amount' => 'required', 'treatment_payment_amount' => 'required']);
     expect(Visit::count())->toBe(0)->and(Payment::count())->toBe(0)->and(PartnerPatientPayment::count())->toBe(0);
     $page->fillForm(['ct_payment_amount' => 80, 'treatment_payment_amount' => 20])->callMountedAction()->assertHasNoActionErrors();
-    expect((float) Payment::sole()->amount)->toBe(80.0)->and((float) PartnerPatientPayment::sole()->amount)->toBe(20.0);
+    expect((float) Payment::sum('amount'))->toBe(100.0)->and(PartnerPatientPayment::count())->toBe(0);
 });
 
 test('combined service and retail payment remains atomic and replay cannot duplicate either leg', function () {
@@ -182,14 +183,19 @@ test('combined service and retail payment remains atomic and replay cannot dupli
     ($this->pay)($visit, 120, $data);
     ($this->pay)($visit, 120, $data);
     expect(ProductSale::count())->toBe(1)->and((float) ProductSale::sole()->total)->toBe(20.0)
-        ->and((float) Payment::sole()->amount)->toBe(60.0)->and((float) PartnerPatientPayment::sole()->amount)->toBe(40.0)
-        ->and((float) CashboxTransaction::sum('amount'))->toBe(80.0);
+        ->and((float) Payment::sum('amount'))->toBe(100.0)->and(PartnerPatientPayment::count())->toBe(0)
+        ->and((float) CashboxTransaction::sum('amount'))->toBe(120.0);
 });
 
-test('a failure after the CT leg rolls back Clinic cash Israeli receipts and the request claim', function () {
+test('a failure after the CT leg rolls back both Clinic allocations and the request claim', function () {
     $visit = ($this->makeVisit)(120, 180);
-    $event = 'eloquent.creating: '.PartnerPatientPayment::class;
-    Event::listen($event, fn () => throw new RuntimeException('Synthetic posting failure'));
+    $event = 'eloquent.creating: '.Payment::class;
+    $attempts = 0;
+    Event::listen($event, function () use (&$attempts): void {
+        if (++$attempts === 2) {
+            throw new RuntimeException('Synthetic posting failure');
+        }
+    });
     try {
         expect(fn () => ($this->pay)($visit, 100, ['ct_payment_amount' => 70, 'treatment_payment_amount' => 30]))->toThrow(RuntimeException::class);
     } finally {

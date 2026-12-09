@@ -155,7 +155,7 @@ test('partner visit saves unpaid through the shared create visit flow', function
         ->and($visit->treatmentCaseItems)->toHaveCount(1);
 });
 
-test('partner payment from shared create visit flow is recorded once outside cashbox', function () {
+test('Israeli payment from shared create visit flow is recorded once in Clinic Finance', function () {
     $this->actingAs(User::factory()->create());
     $doctor = Doctor::create(['first_name' => 'Paid', 'last_name' => 'Doctor', 'is_active' => true]);
     $patient = Patient::create(['first_name' => 'Paid', 'last_name' => 'Partner', 'patient_group_id' => PatientGroup::israelPartnerId()]);
@@ -173,9 +173,9 @@ test('partner payment from shared create visit flow is recorded once outside cas
     ])->call('create')->assertHasNoErrors();
 
     expect(Visit::query()->count())->toBe(1)
-        ->and(PartnerPatientPayment::query()->count())->toBe(1)
-        ->and(Payment::query()->count())->toBe(0)
-        ->and(CashboxTransaction::query()->count())->toBe(0);
+        ->and(PartnerPatientPayment::query()->count())->toBe(0)
+        ->and(Payment::query()->count())->toBe(1)
+        ->and(CashboxTransaction::query()->count())->toBe(1);
 });
 
 test('clinic salary remains paid based while all mode applies each group rule', function () {

@@ -122,9 +122,10 @@ final class VisitWithoutPaymentScenarios
                     $this->check(Payment::count() === 1 && PartnerPatientPayment::count() === 0, 'Clinic routing changed');
                     $this->check($visit->fresh()->remaining_amount === 500.0, 'Clinic debt changed');
                 } else {
-                    app(PartnerVisitPaymentRecorder::class)->record($visit->patient,
-                        [['amount' => 100, 'currency' => 'GEL', 'payment_method' => 'cash']], visitId: $visit->id, requestKey: (string) Str::uuid());
-                    $this->check(PartnerPatientPayment::count() === 1 && Payment::count() === 0, 'Israeli routing changed');
+                    // Historical Israeli receipts retain the same mode-change protection.
+                    $visit->patient->partnerPayments()->create(['visit_id' => $visit->id, 'amount' => 100,
+                        'currency' => 'GEL', 'payment_method' => 'cash', 'paid_at' => now()]);
+                    $this->check(PartnerPatientPayment::count() === 1 && Payment::count() === 0, 'Historical Israeli receipt changed');
                     if ($case !== 'normal Israeli') {
                         if ($case === 'protected cancelled payment') {
                             PartnerPatientPayment::sole()->delete();
