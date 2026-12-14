@@ -41,6 +41,7 @@ class SalarySettlementService
         bool $deferIsraeliPayment = false,
         array $manualCaseAmounts = [],
         array $selectedManualCaseIds = [],
+        ?array $selectedVisitIds = null,
     ): array {
         abort_if($deferIsraeliPayment && ($patientGroup !== PatientGroup::ISRAEL_PARTNER_SLUG || ! $israeliLabOnly), 422);
         abort_if($clinicPayrollCycleId !== null && $patientGroup !== PatientGroup::CLINIC_SLUG, 422);
@@ -53,17 +54,26 @@ class SalarySettlementService
 
         abort_if(($selectedManualCaseIds !== [] || $manualCaseAmounts !== []) && $patientGroup !== PatientGroup::ISRAEL_PARTNER_SLUG, 422);
 
-        return DB::transaction(function () use ($doctorId, $from, $until, $percentage, $userId, $cutoffVisitId, $patientGroup, $paymentCurrency, $exchangeRate, $actualPaidUsd, $selectedLabWorkIds, $israeliLabOnly, $approvedFullDiscountItemIds, $clinicPayrollCycleId, $deferIsraeliPayment, $manualCaseAmounts, $selectedManualCaseIds): array {
+        return DB::transaction(function () use ($doctorId, $from, $until, $percentage, $userId, $cutoffVisitId, $patientGroup, $paymentCurrency, $exchangeRate, $actualPaidUsd, $selectedLabWorkIds, $israeliLabOnly, $approvedFullDiscountItemIds, $clinicPayrollCycleId, $deferIsraeliPayment, $manualCaseAmounts, $selectedManualCaseIds, $selectedVisitIds): array {
             if ($patientGroup !== PatientGroup::CLINIC_SLUG) {
                 IsraeliFinanceBalanceLock::acquire();
             }
             // Serialize payouts and undo, including generated Owner Split counterparts.
             Doctor::query()->where(fn ($query) => $query->whereKey($doctorId)->orWhereNotNull('owner_split_key'))
                 ->orderBy('id')->lockForUpdate()->get();
+            if ($selectedVisitIds !== null) {
+                validator(['selected_visit_ids' => $selectedVisitIds], ['selected_visit_ids' => 'array', 'selected_visit_ids.*' => 'integer|min:1|distinct'])->validate();
+                $selectedVisitIds = array_map('intval', $selectedVisitIds);
+                $available = $this->calculator->calculate($doctorId, $from, $until, $percentage, $cutoffVisitId, $patientGroup, $selectedLabWorkIds, $israeliLabOnly, $approvedFullDiscountItemIds);
+                $eligible = collect($available['details'])->where('source_type', 'visit')->pluck('visit_id')->map(fn ($id) => (int) $id)->all();
+                if (array_diff($selectedVisitIds, $eligible)) {
+                    throw ValidationException::withMessages(['selected_visit_ids' => 'არჩეული ვიზიტი აღარ არის ხელმისაწვდომი. განაახლეთ სია.']);
+                }
+            }
             $manual = app(IsraeliManualLabSalaryCases::class);
             $manual->lockGroups($selectedManualCaseIds);
             $manual->approve(Doctor::findOrFail($doctorId), $from, $until, $selectedManualCaseIds, $manualCaseAmounts, $userId);
-            $report = $this->calculator->finalizableClinicReport($this->calculator->calculate($doctorId, $from, $until, $percentage, $cutoffVisitId, $patientGroup, $selectedLabWorkIds, $israeliLabOnly, $approvedFullDiscountItemIds, $manualCaseAmounts, $selectedManualCaseIds));
+            $report = $this->calculator->finalizableClinicReport($this->calculator->calculate($doctorId, $from, $until, $percentage, $cutoffVisitId, $patientGroup, $selectedLabWorkIds, $israeliLabOnly, $approvedFullDiscountItemIds, $manualCaseAmounts, $selectedManualCaseIds, selectedVisitIds: $selectedVisitIds));
             $items = collect($report['details'])->flatMap(fn (array $row): array => $row['items']);
             $visitItemIds = $items->where('source_type', 'visit')->pluck('id')->all();
             $labItemIds = $items->where('source_type', 'lab')->pluck('id')->all();
@@ -75,7 +85,7 @@ class SalarySettlementService
             VisitTreatmentCase::query()->whereKey($visitItemIds)->lockForUpdate()->get();
             LabMainWork::query()->whereKey($labItemIds)->lockForUpdate()->get();
             OwnerSalaryShare::query()->whereKey($incomingShareIds)->lockForUpdate()->get();
-            $report = $this->calculator->finalizableClinicReport($this->calculator->calculate($doctorId, $from, $until, $percentage, $cutoffVisitId, $patientGroup, $selectedLabWorkIds, $israeliLabOnly, $approvedFullDiscountItemIds, $manualCaseAmounts, $selectedManualCaseIds));
+            $report = $this->calculator->finalizableClinicReport($this->calculator->calculate($doctorId, $from, $until, $percentage, $cutoffVisitId, $patientGroup, $selectedLabWorkIds, $israeliLabOnly, $approvedFullDiscountItemIds, $manualCaseAmounts, $selectedManualCaseIds, selectedVisitIds: $selectedVisitIds));
             $rowsByKey = collect($report['details'])->groupBy(fn (array $row): string => $row['patient_group_slug'].'|'.$row['currency']);
             $sharesByKey = collect($report['owner_split_income'])->groupBy(fn (array $share): string => $share['patient_group_slug'].'|'.$share['currency']);
 

@@ -21,7 +21,7 @@ class IsraeliSalaryPayoutService
         return round(max(0, (float) ($row['amount'] ?? 0)) * (($row['currency'] ?? 'GEL') === 'USD' ? max(0, (float) ($row['exchange_rate'] ?? 0)) : 1), 2);
     }
 
-    public function finalizeAndPay(int $doctorId, string $from, string $until, array $workIds, array $rows, string $key, User $actor, bool $deductExternal = false, array $manualCaseAmounts = [], array $manualCaseIds = []): SalaryPayout
+    public function finalizeAndPay(int $doctorId, string $from, string $until, array $workIds, array $rows, string $key, User $actor, bool $deductExternal = false, array $manualCaseAmounts = [], array $manualCaseIds = [], ?array $selectedVisitIds = null): SalaryPayout
     {
         if ($manualCaseIds !== [] || $manualCaseAmounts !== []) {
             Gate::forUser($actor)->authorize('manageCompensation', Doctor::class);
@@ -37,13 +37,18 @@ class IsraeliSalaryPayoutService
             }
             $manualCaseAmounts = $approved;
         }
+        if ($selectedVisitIds !== null) {
+            validator(['selected_visit_ids' => $selectedVisitIds], ['selected_visit_ids' => 'array', 'selected_visit_ids.*' => 'integer|min:1|distinct'])->validate();
+            $selectedVisitIds = array_map('intval', $selectedVisitIds);
+            sort($selectedVisitIds);
+        }
         $rows = $this->validate($rows, $key, $actor, $deductExternal, true);
         $workIds = array_values(array_unique(array_map('intval', $workIds)));
         sort($workIds);
         $hash = $this->hash(['new', $doctorId, $from, $until, $workIds, $rows, ...($deductExternal ? [true] : []),
-            ...($manualCaseIds !== [] ? [$manualCaseIds, $manualCaseAmounts] : [])]);
+            ...($manualCaseIds !== [] ? [$manualCaseIds, $manualCaseAmounts] : []), ...($selectedVisitIds !== null ? ['visits', $selectedVisitIds] : [])]);
 
-        return IsraeliFinanceBalanceLock::transaction(function () use ($doctorId, $from, $until, $workIds, $rows, $key, $actor, $hash, $deductExternal, $manualCaseAmounts, $manualCaseIds) {
+        return IsraeliFinanceBalanceLock::transaction(function () use ($doctorId, $from, $until, $workIds, $rows, $key, $actor, $hash, $deductExternal, $manualCaseAmounts, $manualCaseIds, $selectedVisitIds) {
             Doctor::query()->where(fn ($q) => $q->whereKey($doctorId)->orWhereNotNull('owner_split_key'))->orderBy('id')->lockForUpdate()->get();
             if ($existing = $this->replay($key, $hash)) {
                 return $existing;
@@ -52,7 +57,7 @@ class IsraeliSalaryPayoutService
             $settlements = app(SalarySettlementService::class)->settle($doctorId, $from, $until,
                 (float) $doctor->compensation_percentage, $actor->id,
                 patientGroup: PatientGroup::ISRAEL_PARTNER_SLUG, selectedLabWorkIds: $workIds, israeliLabOnly: true, deferIsraeliPayment: true,
-                manualCaseAmounts: $manualCaseAmounts, selectedManualCaseIds: $manualCaseIds);
+                manualCaseAmounts: $manualCaseAmounts, selectedManualCaseIds: $manualCaseIds, selectedVisitIds: $selectedVisitIds);
             if (count($settlements) !== 1 || $settlements[0]->currency !== 'GEL') {
                 throw ValidationException::withMessages(['allocations' => __('salary-payout.gel_basis')]);
             }
@@ -149,13 +154,14 @@ class IsraeliSalaryPayoutService
                     'payment_method' => 'cash', 'cash_source' => 'withdrawn_cash', 'funding_source' => 'clinic',
                     'created_by' => $actor->id,
                 ]);
+
                 continue;
             }
             PartnerFinanceTransaction::create(['salary_payout_allocation_id' => $allocation->id,
-                    'source' => 'israeli', 'type' => 'expense', 'category' => 'doctor_salary', 'transacted_at' => now(), 'from_account' => $method === 'cash' ? 'cash' : 'bank',
-                    'amount' => $row['amount'], 'currency' => $row['currency'], 'exchange_rate' => $row['exchange_rate'],
-                    'recipient' => $settlement->doctor->full_name, 'doctor_id' => $settlement->doctor_id,
-                    'notes' => $description, 'created_by' => $actor->id]);
+                'source' => 'israeli', 'type' => 'expense', 'category' => 'doctor_salary', 'transacted_at' => now(), 'from_account' => $method === 'cash' ? 'cash' : 'bank',
+                'amount' => $row['amount'], 'currency' => $row['currency'], 'exchange_rate' => $row['exchange_rate'],
+                'recipient' => $settlement->doctor->full_name, 'doctor_id' => $settlement->doctor_id,
+                'notes' => $description, 'created_by' => $actor->id]);
         }
 
         app(IsraeliSalaryPayoutCarry::class)->record($payout, $carry);

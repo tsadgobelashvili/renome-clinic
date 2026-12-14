@@ -135,6 +135,7 @@ class DoctorCompensationCalculator
         ?array $selectedManualCaseIds = null,
         ?array $selectedVisitItemIds = null,
         ?array $selectedOwnerShareIds = null,
+        ?array $selectedVisitIds = null,
     ): array {
         $approvedFullDiscountItems = array_fill_keys(array_map('intval', array_filter(
             $approvedFullDiscountItemIds,
@@ -157,6 +158,9 @@ class DoctorCompensationCalculator
         }
 
         $visitsQuery = $this->eligibleVisitsQuery($doctorId, $from, $until, $patientGroup);
+        if ($selectedVisitIds !== null) {
+            $visitsQuery->whereKey($selectedVisitIds);
+        }
         if ($selectedVisitItemIds !== null) {
             $visitsQuery->whereHas('treatmentCaseItems', fn (Builder $query) => $this->unsettledItems($query)->whereKey($selectedVisitItemIds));
         }

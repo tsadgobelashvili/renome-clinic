@@ -133,10 +133,11 @@ class DoctorSalaryAction
                         ->columnSpanFull()->live()->disabled(fn (): bool => ! Gate::allows('manageCompensation', Doctor::class))
                         ->visible(fn (Get $get, Doctor $record): bool => $get('patient_group') === PatientGroup::ISRAEL_PARTNER_SLUG && $record->usesManualIsraeliLabSalary())
                         ->afterStateUpdated(fn (Get $get, Set $set, Doctor $record) => self::syncManualAllocation($record, $get, $set)),
-                    View::make('filament.resources.doctors.israeli-visit-salary-items')->columnSpanFull()
+                    CheckboxList::make('selected_visit_ids')->label(__('israeli-compensation.visits'))->options(fn (Get $get, Doctor $record) => collect(self::salaryReport($record, $get, true)['details'])->where('source_type', 'visit')->mapWithKeys(fn ($row) => [$row['visit_id'] => $row['patient']])->all())
+                        ->view('filament.resources.doctors.israeli-visit-salary-items')->rules(['array'])->live()->columnSpanFull()
                         ->visible(fn (Get $get, Doctor $record): bool => $get('patient_group') === PatientGroup::ISRAEL_PARTNER_SLUG && filled($record->israeli_visit_salary_type))
                         ->viewData(fn (Get $get, Doctor $record): array => [
-                            'rows' => collect(self::salaryReport($record, $get)['details'])->where('source_type', 'visit'),
+                            'rows' => collect(self::salaryReport($record, $get, true)['details'])->where('source_type', 'visit'),
                             'method' => $record->israeli_salary_payment_method ?? 'cash',
                         ]),
                     Grid::make(1)->columnSpanFull()
@@ -147,12 +148,13 @@ class DoctorSalaryAction
                     View::make('filament.resources.doctors.salary-outstanding')->columnSpanFull()
                         ->visible(fn (Get $get) => $get('patient_group') === PatientGroup::ISRAEL_PARTNER_SLUG)
                         ->viewData(fn (Doctor $record) => ['settlements' => SalarySettlement::query()->unpaidAllocations()->where('doctor_id', $record->id)->with('payouts.allocations')->get()]),
-                    View::make('filament.resources.doctors.salary-calculation-modal')
+                    CheckboxList::make('selected_visit_ids')->options(fn (Get $get, Doctor $record) => collect(self::salaryReport($record, $get, true)['details'])->where('source_type', 'visit')->mapWithKeys(fn ($row) => [$row['visit_id'] => $row['patient']])->all())
+                        ->view('filament.resources.doctors.salary-calculation-modal')->rules(['array'])->live()
                         ->key('salary-report')
                         ->visible(fn (Get $get): bool => $get('patient_group') !== PatientGroup::ISRAEL_PARTNER_SLUG)
                         ->columnSpanFull()
-                        ->viewData(fn (Get $get, Doctor $record, View $component): array => [
-                            'report' => self::salaryReport($record, $get),
+                        ->viewData(fn (Get $get, Doctor $record, CheckboxList $component): array => [
+                            'report' => self::salaryReport($record, $get), 'visitRows' => self::salaryReport($record, $get, true)['details'],
                             'approvalStatePath' => $component->getContainer()->getStatePath().'.approved_full_discount_item_ids',
                             'cutoffVisitId' => filled($get('cutoff_visit_id')) ? (int) $get('cutoff_visit_id') : null,
                             'lastSettled' => [],
@@ -179,7 +181,7 @@ class DoctorSalaryAction
                 if (($data['patient_group'] ?? null) === PatientGroup::ISRAEL_PARTNER_SLUG) {
                     app(IsraeliSalaryPayoutService::class)->finalizeAndPay($record->id, $data['from'], $data['until'],
                         $data['selected_lab_work_ids'] ?? [], $data['allocations'] ?? [], $data['payout_request_key'], $user, (bool) ($data['deduct_external'] ?? false),
-                        $data['manual_case_amounts'] ?? [], $data['selected_manual_case_ids'] ?? []);
+                        $data['manual_case_amounts'] ?? [], $data['selected_manual_case_ids'] ?? [], $record->israeli_visit_salary_type ? ($data['selected_visit_ids'] ?? []) : null);
                     $record->clearCompensationSummaryCache();
                     Notification::make()->success()->title(__('salary-payout.saved'))->send();
 
@@ -193,7 +195,7 @@ class DoctorSalaryAction
                     auth()->id(),
                     filled($data['cutoff_visit_id'] ?? null) ? (int) $data['cutoff_visit_id'] : null,
                     $data['patient_group'] ?? PatientGroup::CLINIC_SLUG,
-                    approvedFullDiscountItemIds: $data['approved_full_discount_item_ids'] ?? [],
+                    approvedFullDiscountItemIds: $data['approved_full_discount_item_ids'] ?? [], selectedVisitIds: $data['selected_visit_ids'] ?? [],
                 );
                 $record->clearCompensationSummaryCache();
                 Notification::make()->success()->title('ხელფასი დაფიქსირდა.')->send();
@@ -239,6 +241,7 @@ class DoctorSalaryAction
             'payout_request_key' => (string) Str::uuid(),
             'allocations' => [['currency' => 'USD', 'source' => 'israeli', 'amount' => null, 'exchange_rate' => null]],
             'selected_lab_work_ids' => $selectedLabWorkIds,
+            'selected_visit_ids' => collect(app(DoctorCompensationCalculator::class)->calculate($doctor->id, $from, $until, $percentage, patientGroup: $patientGroup, israeliLabOnly: $patientGroup === PatientGroup::ISRAEL_PARTNER_SLUG)['details'])->where('source_type', 'visit')->pluck('visit_id')->map('strval')->all(),
             'selected_manual_case_ids' => [], 'manual_case_amounts' => [],
             'approved_full_discount_item_ids' => [],
         ];
@@ -273,6 +276,7 @@ class DoctorSalaryAction
             $get('approved_full_discount_item_ids') ?? [],
             $get('manual_case_amounts') ?? [],
             $allLabItems ? null : ($get('selected_manual_case_ids') ?? []),
+            selectedVisitIds: $allLabItems ? null : $get('selected_visit_ids'),
         );
     }
 
@@ -298,6 +302,7 @@ class DoctorSalaryAction
         $set('cutoff_visit_id', null);
         $set('approved_full_discount_item_ids', []);
         $set('selected_manual_case_ids', []);
+        $set('selected_visit_ids', collect(self::salaryReport($doctor, $get, true)['details'])->where('source_type', 'visit')->pluck('visit_id')->map('strval')->all());
         $set('selected_lab_work_ids', $get('patient_group') === PatientGroup::ISRAEL_PARTNER_SLUG
             ? array_map('strval', array_keys(self::labOptions($doctor, $get))) : []);
     }

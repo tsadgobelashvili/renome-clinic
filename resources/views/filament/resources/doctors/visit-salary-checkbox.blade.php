@@ -1,0 +1,1 @@
+<x-filament::input.checkbox :value="(string)$row['visit_id']" :attributes="new \Illuminate\View\ComponentAttributeBag([$applyStateBindingModifiers('wire:model')=>$getStatePath(), 'aria-label'=>'არჩევა — '.$row['patient'].' — Visit #'.$row['visit_id']])" />

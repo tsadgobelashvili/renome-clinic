@@ -672,7 +672,7 @@ test('Israeli configured visits appear in overview and pay once using visit valu
         ->and($settlement->israeli_payment_method)->toBe($method)
         ->and($source === 'israeli' ? PartnerFinanceTransaction::whereNotNull('salary_payout_allocation_id')->sole()->from_account : FinanceTransaction::whereNotNull('salary_payout_allocation_id')->sole()->payment_method)->toBe($source === 'clinic' ? $method : ($method === 'cash' ? 'cash' : 'bank'))
         ->and(CashboxTransaction::where('type', 'expense')->count())->toBe(0);
-    expect($service->finalizeAndPay($doctor->id, '2026-09-01', '2026-09-28', [], $rows, $key, $actor)->id)->toBe($payout->id)
+    expect($service->finalizeAndPay($doctor->id, '2026-09-01', '2026-09-28', [], $rows, $key, $actor, selectedVisitIds: [$visit->id])->id)->toBe($payout->id)
         ->and($calculator->calculate($doctor->id, '2026-09-01', '2026-09-28', patientGroup: PatientGroup::ISRAEL_PARTNER_SLUG, israeliLabOnly: true)['details'])->toBe([]);
 })->with([['percent', 40, 400.0, 'cash', 'israeli'], ['fixed', 125, 125.0, 'bank_transfer', 'israeli'], ['fixed', 125, 125.0, 'bank_transfer', 'clinic']]);
 

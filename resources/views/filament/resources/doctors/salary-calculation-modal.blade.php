@@ -79,11 +79,12 @@
         </div>
     @endif
 
-    @if ($report['details'])
+    @if ($visitRows ?? $report['details'])
         <div class="overflow-x-auto rounded-lg border border-gray-200 dark:border-white/10">
             <table class="w-full min-w-[1180px] text-xs">
                 <thead class="bg-gray-50 text-[11px] font-medium text-gray-500 dark:bg-white/5">
                     <tr>
+                        @if(isset($visitRows))<th class="w-10 px-2.5 py-2 text-center">@include('filament.resources.doctors.visit-salary-select-all')</th>@endif
                         <th class="px-2.5 py-2 text-left">თარიღი</th>
                         <th class="px-2.5 py-2 text-left">პაციენტი</th>
                         <th class="px-2.5 py-2 text-left">მანიპულაციები</th>
@@ -96,7 +97,7 @@
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-gray-100 dark:divide-white/10">
-                    @foreach ($report['details'] as $row)
+                    @foreach (($visitRows ?? $report['details']) as $row)
                         <tr
                             @class([
                                 'align-top',
@@ -104,6 +105,7 @@
                             ])
                             wire:key="salary-row-{{ $row['source_key'] }}"
                         >
+                            @if(isset($visitRows))<td class="px-2.5 py-2 text-center">@include('filament.resources.doctors.visit-salary-checkbox')</td>@endif
                             <td class="whitespace-nowrap px-2.5 py-2">
                                 <div>{{ $row['visit_date'] }}</div>
                                 <div class="text-[10px] text-gray-500">
