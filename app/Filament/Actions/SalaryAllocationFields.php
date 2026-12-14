@@ -6,8 +6,8 @@ use App\Models\Doctor;
 use App\Models\FinanceTransaction;
 use App\Models\PatientGroup;
 use App\Services\ExternalLabDebt;
-use App\Services\IsraeliSalaryPayoutService;
 use App\Services\IsraeliSalaryPayoutCarry;
+use App\Services\IsraeliSalaryPayoutService;
 use App\Services\NbgExchangeRate;
 use App\Support\Currency;
 use Filament\Actions\Action;
@@ -54,6 +54,25 @@ class SalaryAllocationFields
         };
 
         return [
+            Checkbox::make('close_salary_rounding')->label('ხელფასის სრულად დახურვა')->default(false)->live()->columnSpanFull()
+                ->visible(fn () => auth()->user()?->isOwner())
+                ->afterStateUpdated(function (Set $set) {
+                    $set('closure_confirmed', false);
+                    $set('closure_large_confirmed', false);
+                    $set('closure_expected', null);
+                }),
+            TextEntry::make('closure_warning')->hiddenLabel()->columnSpanFull()->visible(fn (Get $get) => (bool) $get('close_salary_rounding'))
+                ->state(fn (Get $get, $record) => self::closureDifference($preview($get, $record, $get('allocations') ?? [])).' GEL — '.(abs(self::closureDifference($preview($get, $record, $get('allocations') ?? []))) > 10 ? 'დიდი სხვაობაა. ეს თანხა არ გადაიცემა მომავალ ხელფასზე.' : 'არაფულადი კორექტირება; მომავალ ხელფასზე არ გადავა.')),
+            TextInput::make('closure_reason')->label('კორექტირების მიზეზი')->maxLength(2000)->minLength(3)
+                ->visible(fn (Get $get) => (bool) $get('close_salary_rounding'))->required(fn (Get $get) => (bool) $get('close_salary_rounding'))->columnSpanFull(),
+            Hidden::make('closure_expected'),
+            Checkbox::make('closure_confirmed')->label(fn (Get $get, $record) => 'ვადასტურებ კორექტირებას: '.self::closureDifference($preview($get, $record, $get('allocations') ?? [])).' GEL')
+                ->default(false)->live()->visible(fn (Get $get) => (bool) $get('close_salary_rounding'))->accepted(fn (Get $get) => (bool) $get('close_salary_rounding'))
+                ->afterStateUpdated(function ($state, Set $set, Get $get, $record) use ($preview) {
+                    $set('closure_expected', $state ? self::closureDifference($preview($get, $record, $get('allocations') ?? [])) : null);
+                }),
+            Checkbox::make('closure_large_confirmed')->label('ვადასტურებ დიდ სხვაობას და მის სრულად ჩამოწერას')->default(false)
+                ->visible(fn (Get $get, $record) => (bool) $get('close_salary_rounding') && abs(self::closureDifference($preview($get, $record, $get('allocations') ?? []))) > 10),
             TextEntry::make('payout_composition_notice')->hiddenLabel()
                 ->state(__('israeli-payout-history.allocation_notice'))->columnSpanFull(),
             Checkbox::make('deduct_external')->label('გარე სამუშაოების დაქვითვა')
@@ -72,14 +91,23 @@ class SalaryAllocationFields
                     'deduction' => $deduction($get, $record),
                 ]),
             Hidden::make('payout_request_key')->default(fn () => (string) Str::uuid())->required(),
-            View::make('filament.resources.doctors.salary-allocation-totals')->columnSpanFull()->viewData(function (Get $get, $record) use ($salary, $paid, $grossSalary, $deduction, $preview, $accrued) {
+            View::make('filament.resources.doctors.salary-allocation-totals')->columnSpanFull()->viewData(function (Get $get, $record) use ($salary, $paid, $grossSalary, $preview, $accrued) {
                 $total = (float) $salary($get, $record);
                 $allocated = round(collect($get('allocations') ?? [])->sum(fn ($row) => IsraeliSalaryPayoutService::equivalent($row)), 2);
 
                 $alreadyPaid = $paid ? (float) $paid($record) : 0.0;
 
                 $carry = $preview($get, $record, $get('allocations') ?? []);
+                $roundingDifference = $carry['remaining_gel'] - $carry['advance_created_gel'];
+                $closing = (bool) $get('close_salary_rounding');
+                if ($closing) {
+                    $carry['remaining_gel'] = 0;
+                    $carry['credits']['GEL'] = 0;
+                    $carry['advance_created_gel'] = 0;
+                }
+
                 return ['salary' => $accrued ? (float) $accrued($get, $record) : (float) ($record->salary_total ?? $grossSalary($get, $record)),
+                    'roundingDifference' => $roundingDifference, 'closing' => $closing, 'usdAmount' => collect($get('allocations') ?? [])->where('currency', 'USD')->sum('amount'),
                     'deducted' => $carry['deducted_gel'], 'paid' => $alreadyPaid, 'allocated' => $allocated,
                     'remaining' => $carry['remaining_gel'], 'carry' => $carry];
             }),
@@ -152,6 +180,21 @@ class SalaryAllocationFields
         }
 
         return $amount > 0 ? $amount : null;
+    }
+
+    private static function closureDifference(array $carry): string
+    {
+        return number_format(round($carry['remaining_gel'] - $carry['advance_created_gel'], 2), 2, '.', '');
+    }
+
+    public static function closureApproval(array $data): ?array
+    {
+        if (empty($data['close_salary_rounding'])) {
+            return null;
+        }
+
+        return ['confirmed' => $data['closure_confirmed'] ?? false, 'expected_adjustment' => $data['closure_expected'] ?? null,
+            'reason' => $data['closure_reason'] ?? '', 'large_confirmed' => $data['closure_large_confirmed'] ?? false];
     }
 
     private static function loadRate(Get $get, Set $set): void

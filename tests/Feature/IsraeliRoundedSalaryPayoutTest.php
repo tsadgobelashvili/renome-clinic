@@ -16,6 +16,7 @@ use App\Services\IsraeliSalaryCarryService;
 use App\Services\IsraeliSalaryPayoutCarry;
 use App\Services\IsraeliSalaryPayoutService;
 use App\Services\PartnerFinanceSummary;
+use App\Services\SalaryRoundingClosureService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -24,8 +25,91 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 uses(RefreshDatabase::class);
+
+function roundingApproval(float $amount): array
+{
+    return ['confirmed' => true, 'expected_adjustment' => $amount, 'reason' => 'Owner approved salary rounding', 'large_confirmed' => true];
+}
+
+test('historical requested GEL balances close only after explicit Owner approval with strict ten GEL warning threshold', function (float $balance) {
+    $s = ($this->settlement)(round(3900 + $balance, 2));
+    $p = ($this->pay)($s, 1560);
+    $original = $p->fresh()->getRawOriginal();
+    $movements = PartnerFinanceTransaction::count();
+    $approval = [...roundingApproval($balance), 'large_confirmed' => false];
+    expect($this->service->remaining($s))->toBe($balance);
+    if ($balance > 10) {
+        expect(fn () => app(SalaryRoundingClosureService::class)->closeOutstanding($s->id, $approval, $this->owner))->toThrow(ValidationException::class);
+        expect($s->roundingClosure()->exists())->toBeFalse();
+        $approval['large_confirmed'] = true;
+    }
+    $closure = app(SalaryRoundingClosureService::class)->closeOutstanding($s->id, $approval, $this->owner);
+    expect((float)$closure->adjustment_gel)->toBe($balance)
+        ->and((float)$closure->original_outstanding_gel)->toBe($balance)
+        ->and($this->service->remaining($s))->toBe(0.0)
+        ->and($p->fresh()->getRawOriginal())->toBe($original)
+        ->and(PartnerFinanceTransaction::count())->toBe($movements)
+        ->and($this->credits->balances($this->doctor->id)['GEL'])->toBe(0.0);
+})->with([20.0, 10.0, 1.15, 22.05]);
+
+test('rounding checkbox is unchecked by default and historical closure action requires Owner',function(){
+    $page=Livewire::test(\App\Filament\Resources\Doctors\Pages\ViewDoctor::class,['record'=>$this->doctor->id])
+        ->mountAction(\Filament\Actions\Testing\TestAction::make('calculateSalary')->schemaComponent('compensation'))
+        ->set('mountedActions.0.data.patient_group','israel-partner');
+    expect((bool)$page->get('mountedActions.0.data.close_salary_rounding'))->toBeFalse()
+        ->and((bool)$page->get('mountedActions.0.data.closure_confirmed'))->toBeFalse();
+    $s=($this->settlement)(3920);($this->pay)($s,1560);
+    $history=Livewire::test(\App\Filament\Resources\Doctors\Pages\ViewDoctor::class,['record'=>$this->doctor->id])
+        ->mountAction('closeSalaryRounding',arguments:['settlement'=>$s->id])->callMountedAction()->assertHasActionErrors();
+    expect($s->roundingClosure()->exists())->toBeFalse();
+    $history->fillForm(roundingApproval(20))->callMountedAction()->assertHasNoActionErrors();
+    expect($this->service->remaining($s))->toBe(0.0);
+});
+
+test('owner explicitly closes signed USD rounding without fictitious money or future carry', function ($usd, $adjustment) {
+    $s = ($this->settlement)(3920);
+    $original = $s->fresh()->getRawOriginal();
+    $p = $this->service->payRemaining($s->id, [['source' => 'israeli', 'currency' => 'USD', 'amount' => $usd, 'exchange_rate' => 2.5]], (string) Str::uuid(), $this->owner, closure: roundingApproval($adjustment));
+    expect((float) $p->actual_paid_gel)->toBe($usd * 2.5)->and((float) $p->total_gel)->toBe(min(3920.0, $usd * 2.5))
+        ->and($this->service->remaining($s))->toBe(0.0)->and($this->credits->balances($this->doctor->id)['GEL'])->toBe(0.0)
+        ->and((float) $s->roundingClosure()->first()->adjustment_gel)->toBe((float) $adjustment)
+        ->and((float) PartnerFinanceTransaction::whereNotNull('salary_payout_allocation_id')->sole()->amount)->toBe((float) $usd)
+        ->and($s->fresh()->getRawOriginal())->toBe($original)->and(SalarySettlement::unpaidAllocations()->whereKey($s->id)->exists())->toBeFalse();
+})->with([[1560.0, 20.0], [1580.0, -30.0]]);
+
+test('historical closure preserves all payout and cash rows and never issues additional money', function () {
+    $s = ($this->settlement)(3920);
+    $p = ($this->pay)($s, 1560);
+    $original = $p->fresh()->getRawOriginal();
+    $tables = ['salary_payouts', 'salary_payout_allocations', 'partner_finance_transactions', 'finance_transactions', 'cashbox_transactions', 'israeli_salary_payout_carry_entries'];
+    $snapshot = fn () => collect($tables)->mapWithKeys(fn ($t) => [$t => DB::table($t)->orderBy('id')->get()->toJson()])->all();
+    $before = $snapshot();
+    app(SalaryRoundingClosureService::class)->closeOutstanding($s->id, roundingApproval(20), $this->owner);
+    expect($this->service->remaining($s))->toBe(0.0)->and($snapshot())->toBe($before)->and($p->fresh()->getRawOriginal())->toBe($original);
+    $entry=app(\App\Services\IsraeliDoctorPayoutHistory::class)->forDoctor($this->doctor->id)->first();
+    expect($entry['remaining'])->toBe(0.0)->and((float)$entry['paid_basis'])->toBe(3900.0)->and($entry['settlement_rounding_adjustment_gel'])->toBe(20.0);
+    expect(fn () => app(SalaryRoundingClosureService::class)->closeOutstanding($s->id, roundingApproval(20), $this->owner))->toThrow(ValidationException::class);
+    expect(fn () => ($this->pay)($s, 8))->toThrow(ValidationException::class);
+});
+
+test('closure requires exact fresh amount explicit confirmation reason and additional large difference approval', function ($override) {
+    $s = ($this->settlement)(3920);
+    $approval = [...roundingApproval(20), ...$override];
+    expect(fn () => $this->service->payRemaining($s->id, [['source' => 'israeli', 'currency' => 'USD', 'amount' => 1560, 'exchange_rate' => 2.5]], (string) Str::uuid(), $this->owner, closure: $approval))->toThrow(ValidationException::class);
+    expect($s->payouts()->count())->toBe(0)->and(PartnerFinanceTransaction::whereNotNull('salary_payout_allocation_id')->count())->toBe(0);
+})->with([[['confirmed' => false]], [['expected_adjustment' => 19]], [['large_confirmed' => false]], [['reason' => '']]]);
+
+test('administrators cannot approve closure but normal partial payments remain available', function () {
+    $s = ($this->settlement)(3920);
+    $admin = User::factory()->create(['role' => User::ROLE_ADMINISTRATOR]);
+    expect(fn () => $this->service->payRemaining($s->id, [['source' => 'israeli', 'currency' => 'USD', 'amount' => 1560, 'exchange_rate' => 2.5]], (string) Str::uuid(), $admin, closure: roundingApproval(20)))->toThrow(HttpException::class);
+    ($this->pay)($s, 1560);
+    expect($this->service->remaining($s))->toBe(20.0)->and($s->roundingClosure()->exists())->toBeFalse();
+    expect(fn () => app(SalaryRoundingClosureService::class)->closeOutstanding($s->id, roundingApproval(20), $admin))->toThrow(HttpException::class);
+});
 
 beforeEach(function () {
     $this->travelTo('2026-11-17 12:00:00');
@@ -173,8 +257,11 @@ test('a carry insertion failure rolls back payout allocation and financial movem
     $settlement = ($this->settlement)(4995);
     $event = 'eloquent.creating: '.IsraeliSalaryPayoutCarryEntry::class;
     Event::listen($event, fn () => throw new RuntimeException('Synthetic carry failure'));
-    try { expect(fn () => ($this->pay)($settlement, 2000))->toThrow(RuntimeException::class); }
-    finally { Event::forget($event); }
+    try {
+        expect(fn () => ($this->pay)($settlement, 2000))->toThrow(RuntimeException::class);
+    } finally {
+        Event::forget($event);
+    }
     expect(SalaryPayout::count())->toBe(0)->and(PartnerFinanceTransaction::count())->toBe(0)
         ->and(IsraeliSalaryPayoutCarryEntry::count())->toBe(0)->and($this->service->remaining($settlement))->toBe(4995.0)
         ->and(app(PartnerFinanceSummary::class)->accountBalances()['cash']['USD'])->toBe(20000.0);

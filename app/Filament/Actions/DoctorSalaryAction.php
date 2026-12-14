@@ -181,7 +181,7 @@ class DoctorSalaryAction
                 if (($data['patient_group'] ?? null) === PatientGroup::ISRAEL_PARTNER_SLUG) {
                     app(IsraeliSalaryPayoutService::class)->finalizeAndPay($record->id, $data['from'], $data['until'],
                         $data['selected_lab_work_ids'] ?? [], $data['allocations'] ?? [], $data['payout_request_key'], $user, (bool) ($data['deduct_external'] ?? false),
-                        $data['manual_case_amounts'] ?? [], $data['selected_manual_case_ids'] ?? [], $record->israeli_visit_salary_type ? ($data['selected_visit_ids'] ?? []) : null);
+                        $data['manual_case_amounts'] ?? [], $data['selected_manual_case_ids'] ?? [], $record->israeli_visit_salary_type ? ($data['selected_visit_ids'] ?? []) : null, closure: SalaryAllocationFields::closureApproval($data));
                     $record->clearCompensationSummaryCache();
                     Notification::make()->success()->title(__('salary-payout.saved'))->send();
 

@@ -3,6 +3,12 @@
     $status = $advanceAmount > 0 ? 'advance' : ($remaining > 0 ? 'remaining' : 'complete');
 @endphp
 <div class="renome-salary-allocation-summary flex flex-wrap items-center gap-x-5 gap-y-1 py-1 text-xs" data-allocation-status="{{ $status }}">
+    @if(isset($roundingDifference))
+        <span>ფაქტობრივად გასაცემი თანხა (USD): <strong>{{ number_format($usdAmount,2) }}</strong></span>
+        <span>ლარის ეკვივალენტი: <strong>{{ \App\Support\Currency::format($allocated,'GEL') }}</strong></span>
+        <span>დამრგვალების სხვაობა: <strong>{{ \App\Support\Currency::format($roundingDifference,'GEL') }}</strong></span>
+        @if($closing)<span>დახურვის კორექტირება: <strong>{{ \App\Support\Currency::format($roundingDifference,'GEL') }}</strong></span>@endif
+    @endif
     @foreach(['salary' => $salary, 'paid' => $paid, 'deducted' => ($deducted ?? 0), 'allocated' => $allocated] as $key => $amount)
         @continue(in_array($key, ['paid', 'deducted']) && $amount <= 0)
         <span class="whitespace-nowrap">{{ $key === 'deducted' ? 'გარე სამუშაოების დაქვითვა' : __('salary-payout.'.match($key) { 'allocated' => 'actual_paid', 'paid' => 'covered', default => $key }) }}: <strong class="tabular-nums">{{ \App\Support\Currency::format($amount, 'GEL') }}</strong></span>

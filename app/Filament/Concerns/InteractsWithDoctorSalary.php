@@ -10,8 +10,13 @@ use App\Models\VisitTreatmentCase;
 use App\Services\DirectExpenseService;
 use App\Services\DoctorSalaryHistory;
 use App\Services\IsraeliSalaryPayoutService;
+use App\Services\SalaryRoundingClosureService;
 use App\Services\SalarySettlementService;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Checkbox;
+use Filament\Forms\Components\Hidden;
+use Filament\Forms\Components\TextInput;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\View;
 use Illuminate\Database\Eloquent\Builder;
@@ -21,6 +26,29 @@ use Throwable;
 
 trait InteractsWithDoctorSalary
 {
+    public function closeSalaryRoundingAction(): Action
+    {
+        return Action::make('closeSalaryRounding')->label('ნაშთის დახურვა')->visible(fn () => auth()->user()?->isOwner())
+            ->record(function (array $arguments) {
+                abort_unless(auth()->user()?->isOwner(), 403);
+
+                return SalarySettlement::where('doctor_id', $this->salaryDoctorId())->findOrFail($arguments['settlement'] ?? 0);
+            })
+            ->requiresConfirmation()->modalHeading('ნაშთის დახურვა — დამატებითი თანხა არ გაიცემა')->modalSubmitActionLabel('ვადასტურებ ნაშთის დახურვას')
+            ->fillForm(fn (SalarySettlement $record) => ['expected_adjustment' => app(IsraeliSalaryPayoutService::class)->remaining($record), 'confirmed' => false, 'large_confirmed' => false])
+            ->schema([
+                TextEntry::make('amounts')->hiddenLabel()->state(fn (SalarySettlement $record) => 'დარიცხული: '.$record->salary_total.' GEL; ფაქტობრივად გაცემული: '.$record->payouts()->get()->sum(fn ($p) => $p->actual_paid_gel ?? $p->allocations()->sum('gel_equivalent')).' GEL; ნაშთი / კორექტირება: '.app(IsraeliSalaryPayoutService::class)->remaining($record).' GEL. დამატებითი cash/bank გადახდა არ შეიქმნება.'),
+                Hidden::make('expected_adjustment'),
+                TextInput::make('reason')->label('კორექტირების მიზეზი')->required()->minLength(3)->maxLength(2000),
+                Checkbox::make('confirmed')->label(fn (SalarySettlement $record) => 'ვადასტურებ '.app(IsraeliSalaryPayoutService::class)->remaining($record).' GEL კორექტირებას')->default(false)->accepted(),
+                Checkbox::make('large_confirmed')->label('ვადასტურებ დიდ სხვაობას და მის ჩამოწერას')->default(false)->visible(fn (SalarySettlement $record) => app(IsraeliSalaryPayoutService::class)->remaining($record) > 10),
+            ])->action(function (SalarySettlement $record, array $data) {
+                app(SalaryRoundingClosureService::class)->closeOutstanding($record->id, $data, auth()->user());
+                $this->dispatch('$refresh');
+                Notification::make()->success()->title('ხელფასი სრულად დახურულია.')->send();
+            });
+    }
+
     public function payIsraeliSalaryAction(): Action
     {
         return Action::make('payIsraeliSalary')->label(__('salary-payout.pay_remaining'))
@@ -37,7 +65,7 @@ trait InteractsWithDoctorSalary
                 ...SalaryAllocationFields::make(fn ($get, SalarySettlement $record) => (float) $record->amount_payable, fn ($record) => $record->paid_gel),
             ])
             ->action(function (SalarySettlement $record, array $data) {
-                app(IsraeliSalaryPayoutService::class)->payRemaining($record->id, $data['allocations'] ?? [], $data['payout_request_key'], auth()->user(), (bool) ($data['deduct_external'] ?? false));
+                app(IsraeliSalaryPayoutService::class)->payRemaining($record->id, $data['allocations'] ?? [], $data['payout_request_key'], auth()->user(), (bool) ($data['deduct_external'] ?? false), closure: SalaryAllocationFields::closureApproval($data));
                 Notification::make()->success()->title(__('salary-payout.saved'))->send();
             });
     }

@@ -66,6 +66,11 @@ class SalarySettlement extends Model
         ];
     }
 
+    public function roundingClosure(): HasOne
+    {
+        return $this->hasOne(SalaryRoundingClosure::class);
+    }
+
     public function payouts(): HasMany
     {
         return $this->hasMany(SalaryPayout::class);
@@ -73,7 +78,7 @@ class SalarySettlement extends Model
 
     public function scopeUnpaidAllocations(Builder $query): Builder
     {
-        return $query->where('uses_allocations', true)->where('status', 'confirmed')->where('patient_group_slug', PatientGroup::ISRAEL_PARTNER_SLUG)
+        return $query->whereDoesntHave('roundingClosure')->where('uses_allocations', true)->where('status', 'confirmed')->where('patient_group_slug', PatientGroup::ISRAEL_PARTNER_SLUG)
             ->whereRaw('salary_total - salary_advance_applied > COALESCE((SELECT SUM(total_gel) FROM salary_payouts WHERE salary_settlement_id = salary_settlements.id), 0)');
     }
 

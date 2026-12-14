@@ -13,7 +13,7 @@ class DoctorSalaryHistory
         return SalarySettlement::query()
             ->where('doctor_id', $doctorId)
             ->with([
-                'payouts.allocations',
+                'payouts.allocations', 'roundingClosure',
                 'items.visit.patient',
                 'items.visitTreatmentCase.treatmentCase',
                 'items.labMainWork.labCase.patient',

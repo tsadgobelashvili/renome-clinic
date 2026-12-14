@@ -144,7 +144,7 @@ test('PMMA checkbox exclusion remains pending and the modal renders calendars an
     $component = Livewire::actingAs($owner)->test(ViewDoctor::class, ['record' => $doctor->getRouteKey()])
         ->mountAction($action)->set('mountedActions.0.data.patient_group', PatientGroup::ISRAEL_PARTNER_SLUG)
         ->assertMountedActionModalSee(['Temporary Patient', 'PMMA', '500.00 ₾', __('salary-payout.salary'), __('salary-payout.add')])
-        ->assertMountedActionModalDontSee(['სხვაობა', 'ექიმის %'])
+        ->assertMountedActionModalDontSee(['ექიმის %'])->assertMountedActionModalSee('დამრგვალების სხვაობა')
         ->assertMountedActionModalSee(['fi-fo-date-time-picker-trigger', 'togglePanelVisibility()', 'DD.MM.YYYY',
             'fi-fo-date-time-picker-calendar', 'querySelector', 'კალენდარი'])
         ->set('mountedActions.0.data.allocations', [['currency' => 'USD', 'source' => 'israeli', 'amount' => 80, 'exchange_rate' => 2.5]])

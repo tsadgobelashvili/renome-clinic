@@ -19,7 +19,7 @@ class IsraeliDoctorPayoutHistory
     {
         $settlements = SalarySettlement::query()->where('doctor_id', $doctorId)
             ->where('patient_group_slug', PatientGroup::ISRAEL_PARTNER_SLUG)->where('status', 'confirmed')
-            ->with(['payouts.allocations.financeTransaction', 'payouts.allocations.partnerFinanceTransaction',
+            ->with(['roundingClosure', 'payouts.allocations.financeTransaction', 'payouts.allocations.partnerFinanceTransaction',
                 'items.visit.patient', 'items.visitTreatmentCase.treatmentCase', 'items.labMainWork.labCase.patient',
                 'partnerFinanceTransaction', 'clinicFinanceTransaction'])->get();
         $entries = collect();
@@ -71,6 +71,11 @@ class IsraeliDoctorPayoutHistory
         }
         $covered += (float) $settlement->salary_advance_applied;
         $remaining = $snapshot['remaining_after'] ?? max(0, Money::decimal((float) $settlement->salary_total - $covered));
+        $closure = $settlement->roundingClosure;
+        $isLatest = $settlement->payouts->max('id') === $payout->id;
+        if ($closure && $isLatest) {
+            $remaining = 0;
+        }
 
         return [
             'key' => 'payout:'.$payout->id, 'date' => $payout->created_at,
@@ -87,6 +92,8 @@ class IsraeliDoctorPayoutHistory
             'covered' => (float) ($snapshot['covered_after'] ?? $covered), 'remaining' => (float) $remaining,
             'paid_basis' => Money::decimal($payout->actual_paid_gel ?? ((float) $payout->total_gel - (float) $payout->external_deduction_gel)),
             'rounding' => $payout->rounding_snapshot,
+            'settlement_rounding_adjustment_gel' => $closure && $isLatest ? (float) $closure->adjustment_gel : 0.0,
+            'fully_closed' => (bool) $closure && $isLatest,
             'deducted' => (float) $payout->external_deduction_gel, 'items' => array_map(function ($row) {
                 foreach (['accrued', 'paid', 'deducted', 'remaining'] as $field) {
                     $row[$field] = $row[$field] === null ? null : (float) $row[$field];

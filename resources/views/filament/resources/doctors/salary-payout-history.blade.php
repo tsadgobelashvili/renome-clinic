@@ -1,7 +1,8 @@
 @if($settlement->uses_allocations)
     @php
         $paid = (float) ($settlement->paid_gel ?? $settlement->payouts->sum('total_gel'));
-        $remaining = max(0, round((float) $settlement->amount_payable - $paid, 2));
+        $closure = $settlement->roundingClosure;
+        $remaining = $closure ? 0.0 : max(0, round((float) $settlement->amount_payable - $paid, 2));
     @endphp
     <div class="space-y-2 rounded-lg border border-gray-200 p-3 text-sm dark:border-white/10">
         <div class="flex flex-wrap justify-between gap-2">
@@ -10,6 +11,11 @@
         </div>
         @if($settlement->salary_advance_applied > 0)<p>ხელფასის ავანსი: {{ \App\Support\Currency::format($settlement->salary_advance_applied, 'GEL') }} · დარჩენილი გასაცემი: {{ \App\Support\Currency::format($settlement->amount_payable, 'GEL') }}</p>@endif
         <div class="flex flex-wrap justify-between gap-2 text-xs"><span>{{ $settlement->payouts->sum('external_deduction_gel') > 0 ? 'დაფარული (გაცემა + დაქვითვა)' : __('salary-payout.paid') }}: {{ \App\Support\Currency::format($paid, 'GEL') }}</span><strong>{{ __('salary-payout.remaining') }}: {{ \App\Support\Currency::format($remaining, 'GEL') }}</strong></div>
+        @if($closure)
+            <div>ფაქტობრივად გაცემული: {{ \App\Support\Currency::format($settlement->payouts->sum(fn($p) => $p->actual_paid_gel ?? $p->allocations->sum('gel_equivalent')), 'GEL') }}</div>
+            <div>დამრგვალების კორექტირება: {{ \App\Support\Currency::format($closure->adjustment_gel,'GEL') }} · სრულად დახურული</div>
+            <div class="text-xs">{{ $closure->reason }} · {{ $closure->approved_at->format('d.m.Y H:i') }} · #{{ $closure->approved_by }}</div>
+        @endif
         <p>{{ __('israeli-compensation.method') }}: {{ __('employees.payroll.'.(($settlement->israeli_payment_method ?? 'cash') === 'bank_transfer' ? 'bank' : 'cash')) }}</p>
         <details class="text-xs"><summary class="cursor-pointer">{{ __('salary-payout.payments') }}</summary>
             @foreach($settlement->payouts as $payout)
@@ -49,6 +55,7 @@
         @endif
         @if(($showPayButton ?? true) && $remaining > 0)
             <x-filament::button size="xs" wire:click="mountAction('payIsraeliSalary', { settlement: {{ $settlement->id }} })">{{ __('salary-payout.pay_remaining') }}</x-filament::button>
+            @if(auth()->user()?->isOwner())<x-filament::button size="xs" color="gray" wire:click="mountAction('closeSalaryRounding', { settlement: {{ $settlement->id }} })">ნაშთის დახურვა</x-filament::button>@endif
         @endif
     </div>
 @endif

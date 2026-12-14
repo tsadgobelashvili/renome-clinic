@@ -21,8 +21,11 @@ class IsraeliSalaryPayoutService
         return round(max(0, (float) ($row['amount'] ?? 0)) * (($row['currency'] ?? 'GEL') === 'USD' ? max(0, (float) ($row['exchange_rate'] ?? 0)) : 1), 2);
     }
 
-    public function finalizeAndPay(int $doctorId, string $from, string $until, array $workIds, array $rows, string $key, User $actor, bool $deductExternal = false, array $manualCaseAmounts = [], array $manualCaseIds = [], ?array $selectedVisitIds = null): SalaryPayout
+    public function finalizeAndPay(int $doctorId, string $from, string $until, array $workIds, array $rows, string $key, User $actor, bool $deductExternal = false, array $manualCaseAmounts = [], array $manualCaseIds = [], ?array $selectedVisitIds = null, ?array $closure = null): SalaryPayout
     {
+        if ($closure !== null) {
+            abort_unless($actor->is_active && $actor->isOwner(), 403);
+        }
         if ($manualCaseIds !== [] || $manualCaseAmounts !== []) {
             Gate::forUser($actor)->authorize('manageCompensation', Doctor::class);
             validator(['ids' => $manualCaseIds], ['ids' => 'array', 'ids.*' => 'integer|min:1|distinct'])->validate();
@@ -46,9 +49,9 @@ class IsraeliSalaryPayoutService
         $workIds = array_values(array_unique(array_map('intval', $workIds)));
         sort($workIds);
         $hash = $this->hash(['new', $doctorId, $from, $until, $workIds, $rows, ...($deductExternal ? [true] : []),
-            ...($manualCaseIds !== [] ? [$manualCaseIds, $manualCaseAmounts] : []), ...($selectedVisitIds !== null ? ['visits', $selectedVisitIds] : [])]);
+            ...($manualCaseIds !== [] ? [$manualCaseIds, $manualCaseAmounts] : []), ...($selectedVisitIds !== null ? ['visits', $selectedVisitIds] : []), ...($closure !== null ? ['closure', $closure] : [])]);
 
-        return IsraeliFinanceBalanceLock::transaction(function () use ($doctorId, $from, $until, $workIds, $rows, $key, $actor, $hash, $deductExternal, $manualCaseAmounts, $manualCaseIds, $selectedVisitIds) {
+        return IsraeliFinanceBalanceLock::transaction(function () use ($doctorId, $from, $until, $workIds, $rows, $key, $actor, $hash, $deductExternal, $manualCaseAmounts, $manualCaseIds, $selectedVisitIds, $closure) {
             Doctor::query()->where(fn ($q) => $q->whereKey($doctorId)->orWhereNotNull('owner_split_key'))->orderBy('id')->lockForUpdate()->get();
             if ($existing = $this->replay($key, $hash)) {
                 return $existing;
@@ -62,16 +65,19 @@ class IsraeliSalaryPayoutService
                 throw ValidationException::withMessages(['allocations' => __('salary-payout.gel_basis')]);
             }
 
-            return $this->post($settlements[0], $rows, $key, $hash, $actor, $deductExternal);
+            return $this->post($settlements[0], $rows, $key, $hash, $actor, $deductExternal, $closure);
         });
     }
 
-    public function payRemaining(int $settlementId, array $rows, string $key, User $actor, bool $deductExternal = false): SalaryPayout
+    public function payRemaining(int $settlementId, array $rows, string $key, User $actor, bool $deductExternal = false, ?array $closure = null): SalaryPayout
     {
+        if ($closure !== null) {
+            abort_unless($actor->is_active && $actor->isOwner(), 403);
+        }
         $rows = $this->validate($rows, $key, $actor, $deductExternal, true);
-        $hash = $this->hash(['existing', $settlementId, $rows, ...($deductExternal ? [true] : [])]);
+        $hash = $this->hash(['existing', $settlementId, $rows, ...($deductExternal ? [true] : []), ...($closure !== null ? ['closure', $closure] : [])]);
 
-        return IsraeliFinanceBalanceLock::transaction(function () use ($settlementId, $rows, $key, $hash, $actor, $deductExternal) {
+        return IsraeliFinanceBalanceLock::transaction(function () use ($settlementId, $rows, $key, $hash, $actor, $deductExternal, $closure) {
             $doctorId = SalarySettlement::whereKey($settlementId)->value('doctor_id');
             Doctor::query()->whereKey($doctorId)->lockForUpdate()->firstOrFail();
             $settlement = SalarySettlement::query()->lockForUpdate()->findOrFail($settlementId);
@@ -79,16 +85,20 @@ class IsraeliSalaryPayoutService
                 return $existing;
             }
 
-            return $this->post($settlement, $rows, $key, $hash, $actor, $deductExternal);
+            return $this->post($settlement, $rows, $key, $hash, $actor, $deductExternal, $closure);
         });
     }
 
     public function remaining(SalarySettlement $settlement): float
     {
+        if ($settlement->roundingClosure()->exists()) {
+            return 0.0;
+        }
+
         return max(0, round((float) $settlement->amount_payable - (float) $settlement->payouts()->sum('total_gel'), 2));
     }
 
-    private function post(SalarySettlement $settlement, array $rows, string $key, string $hash, User $actor, bool $deductExternal): SalaryPayout
+    private function post(SalarySettlement $settlement, array $rows, string $key, string $hash, User $actor, bool $deductExternal, ?array $closure = null): SalaryPayout
     {
         if (! $settlement->uses_allocations || $settlement->status !== 'confirmed'
             || $settlement->patient_group_slug !== PatientGroup::ISRAEL_PARTNER_SLUG || $settlement->currency !== 'GEL') {
@@ -100,6 +110,17 @@ class IsraeliSalaryPayoutService
         }
         $deduction = $deductExternal ? app(ExternalLabDebt::class)->balance($settlement->doctor_id) : 0;
         $carry = app(IsraeliSalaryPayoutCarry::class)->preview($settlement->doctor_id, $remaining, $rows, $deduction);
+        $difference = round($carry['remaining_gel'] - $carry['advance_created_gel'], 2);
+        if ($closure !== null) {
+            abort_unless($actor->is_active && $actor->isOwner(), 403);
+            $carry['owner_rounding_adjustment_gel'] = $difference;
+            $carry['credits']['GEL'] = 0;
+            $carry['advance_created_gel'] = 0;
+            foreach ($carry['allocation_parts'] as &$part) {
+                $part['rounding_surplus_gel'] = $part['advance_gel'];
+                $part['advance_gel'] = 0;
+            } unset($part);
+        }
         $deduction = $carry['deducted_gel'];
         $total = (float) $carry['covered_gel'];
         $zeroManual = $total === 0.0 && $rows === [] && (float) $settlement->salary_total === 0.0
@@ -137,6 +158,10 @@ class IsraeliSalaryPayoutService
             }
         }
         $composition = app(IsraeliPayoutComposition::class)->snapshot($settlement, $total, $deduction, $carry['advance_applied_gel']);
+        if ($closure !== null && $composition !== null) {
+            $composition['rounding_adjustment_gel'] = $difference;
+            $composition['remaining_after'] = 0;
+        }
         $payout = $settlement->payouts()->create(['composition_snapshot' => $composition, 'request_key' => $key, 'request_hash' => $hash,
             'total_gel' => $total, 'external_deduction_gel' => $deduction, 'created_by' => $actor->id,
             'actual_paid_gel' => $carry['actual_paid_gel'], 'advance_applied_gel' => $carry['advance_applied_gel'],
@@ -164,6 +189,9 @@ class IsraeliSalaryPayoutService
                 'notes' => $description, 'created_by' => $actor->id]);
         }
 
+        if ($closure !== null) {
+            app(SalaryRoundingClosureService::class)->approve($settlement, $closure, $actor, $difference, $remaining, $payout);
+        }
         app(IsraeliSalaryPayoutCarry::class)->record($payout, $carry);
 
         return $payout->load('allocations');

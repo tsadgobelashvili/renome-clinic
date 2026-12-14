@@ -2,7 +2,9 @@
     <div class="grid gap-3 rounded-lg bg-gray-50 p-3 text-xs dark:bg-white/5 sm:grid-cols-3">
         <div>{{ __('israeli-payout-history.date') }}<strong class="block">{{ $entry['date']->format('d.m.Y H:i') }}</strong></div>
         <div>{{ __('israeli-payout-history.source') }}<strong class="block">Israeli</strong></div>
-        <div>{{ __('israeli-payout-history.status') }}<strong class="block">{{ __('israeli-payout-history.'.($entry['status'] === 'paid' ? 'complete' : $entry['status'])) }}</strong></div>
+        <div>{{ __('israeli-payout-history.status') }}<strong class="block">{{ !empty($entry['fully_closed']) ? 'სრულად დახურული' : __('israeli-payout-history.'.($entry['status'] === 'paid' ? 'complete' : $entry['status'])) }}</strong></div>
+        @if(!empty($entry['settlement_rounding_adjustment_gel']))<div>არაფულადი დამრგვალების კორექტირება: {{ \App\Support\Currency::format($entry['settlement_rounding_adjustment_gel'],'GEL') }}</div>@endif
+        @if(!empty($entry['fully_closed']))<p class="text-xs">სტრიქონებში შენარჩუნებულია რეალური გაცემის snapshot. ნაშთი დაიხურა ცალკე არაფულადი კორექტირებით.</p>@endif
         @foreach(['accrued', 'covered', 'remaining'] as $field)
             @if($entry[$field] !== null)<div>{{ __('israeli-payout-history.'.$field) }}<strong class="block tabular-nums">{{ \App\Support\Currency::format($entry[$field], $entry['basis_currency']) }}</strong></div>@endif
         @endforeach
