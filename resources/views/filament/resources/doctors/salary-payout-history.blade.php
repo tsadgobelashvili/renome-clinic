@@ -4,7 +4,7 @@
         $closure = $settlement->roundingClosure;
         $remaining = $closure ? 0.0 : max(0, round((float) $settlement->amount_payable - $paid, 2));
     @endphp
-    <div class="space-y-2 rounded-lg border border-gray-200 p-3 text-sm dark:border-white/10">
+    <div class="space-y-2 rounded-lg border border-gray-200 p-3 text-sm dark:border-white/10" data-salary-settlement="{{ $settlement->id }}">
         <div class="flex flex-wrap justify-between gap-2">
             <span>{{ $settlement->period_start->format('d.m.Y') }} — {{ $settlement->period_end->format('d.m.Y') }}</span>
             <strong>{{ __('salary-payout.salary') }}: {{ \App\Support\Currency::format($settlement->salary_total, 'GEL') }}</strong>
@@ -20,6 +20,9 @@
         <details class="text-xs"><summary class="cursor-pointer">{{ __('salary-payout.payments') }}</summary>
             @foreach($settlement->payouts as $payout)
                 <div class="mt-2 text-gray-500">{{ $payout->created_at->format('d.m.Y H:i') }}</div>
+                @if($showPaymentDetails ?? false)
+                    <x-filament::button size="xs" color="gray" wire:click="mountAction('israeliPayoutDetails', { key: 'payout:{{ $payout->id }}' })">{{ __('israeli-payout-history.details') }}</x-filament::button>
+                @endif
                 @if($payout->rounding_snapshot !== null)
                     <div>{{ __('salary-payout.actual_paid') }}: {{ \App\Support\Currency::format($payout->actual_paid_gel, 'GEL') }}</div>
                     @if($payout->advance_applied_gel > 0)<div>{{ __('salary-payout.advance_applied') }}: {{ \App\Support\Currency::format($payout->advance_applied_gel, 'GEL') }}</div>@endif

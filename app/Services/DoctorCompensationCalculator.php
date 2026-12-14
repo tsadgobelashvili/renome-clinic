@@ -192,6 +192,7 @@ class DoctorCompensationCalculator
                 ->salaryUnsettled()->withSalaryEligibility()->with(['treatmentCase', 'directExpenses'])])
             ->get();
 
+        $this->preloadIsraeliVisitSalary($visits);
         $details = $visits->map(fn (Visit $visit): array => $this->calculateVisit(
             $visit, $percentage, $categoryPercentages, $useCategoryPercentages, $approvedFullDiscountItems,
         ))->values()->all();
@@ -389,6 +390,9 @@ class DoctorCompensationCalculator
                     ->chunkById(200, function ($visits) use ($doctor, $add): void {
                         foreach ($visits as $visit) {
                             $visit->setRelation('doctor', $doctor);
+                        }
+                        $this->preloadIsraeliVisitSalary($visits);
+                        foreach ($visits as $visit) {
                             $row = $this->calculateVisit($visit, 0, collect(), false);
                             $add($doctor->id, 'israeli', $row['currency'], $row['doctor_share']);
                         }
@@ -418,6 +422,28 @@ class DoctorCompensationCalculator
         }
 
         return $totals;
+    }
+
+    /** Batch the same full-item and confirmed-share reads used by the per-visit rule. */
+    private function preloadIsraeliVisitSalary(Collection $visits): void
+    {
+        $visits = $visits->filter(fn (Visit $visit): bool => $visit->currency === 'GEL'
+            && filled($visit->doctor?->israeli_visit_salary_type)
+            && $visit->patient?->patientGroup?->slug === PatientGroup::ISRAEL_PARTNER_SLUG);
+        if ($visits->isEmpty()) {
+            return;
+        }
+
+        $ids = $visits->modelKeys();
+        $items = VisitTreatmentCase::query()->whereIn('visit_id', $ids)
+            ->withSalaryEligibility()->with('treatmentCase')->get()->groupBy('visit_id');
+        $paid = SalarySettlementItem::query()->whereIn('visit_id', $ids)
+            ->whereHas('settlement', fn ($query) => $query->where('status', 'confirmed'))
+            ->selectRaw('visit_id, SUM(doctor_share) AS paid_share')->groupBy('visit_id')->pluck('paid_share', 'visit_id');
+        foreach ($visits as $visit) {
+            $visit->setRelation('israeliSalaryItems', $items->get($visit->id, collect()));
+            $visit->setAttribute('israeli_salary_already_paid', (float) ($paid[$visit->id] ?? 0));
+        }
     }
 
     /** The shared per-visit rules used by both the modal and compact overview. */
@@ -536,7 +562,8 @@ class DoctorCompensationCalculator
         if ($isPartner && $visit->doctor?->israeli_visit_salary_type && $currency === 'GEL') {
             // Allocate the visit-level rule to its unsettled eligible items so each
             // work item retains an immutable salary snapshot and cannot be paid twice.
-            $allItems = $visit->treatmentCaseItems()->withSalaryEligibility()->with('treatmentCase')->get();
+            $allItems = $visit->relationLoaded('israeliSalaryItems') ? $visit->getRelation('israeliSalaryItems')
+                : $visit->treatmentCaseItems()->withSalaryEligibility()->with('treatmentCase')->get();
             $eligibleItems = $allItems->filter(fn ($item) => $item->isSalaryEligible());
             $allValue = (float) $allItems->sum('manipulation_total');
             $eligibleValue = (float) $eligibleItems->sum('manipulation_total');
@@ -544,8 +571,8 @@ class DoctorCompensationCalculator
             $fixed = $visit->doctor->israeli_visit_salary_type === 'fixed';
             $visitBasis = round(max(0, (float) ($visit->israeli_without_payment ? $visit->net_amount : $visit->total_price)) * ($allValue > 0 ? $eligibleValue / $allValue : 1), 2);
             $visitSalary = $fixed ? $rate : round($visitBasis * $rate / 100, 2);
-            $alreadyPaid = (float) SalarySettlementItem::query()->where('visit_id', $visit->id)
-                ->whereHas('settlement', fn ($q) => $q->where('status', 'confirmed'))->sum('doctor_share');
+            $alreadyPaid = (float) ($visit->israeli_salary_already_paid ?? SalarySettlementItem::query()->where('visit_id', $visit->id)
+                ->whereHas('settlement', fn ($q) => $q->where('status', 'confirmed'))->sum('doctor_share'));
             $visitSalary = $fixed && $alreadyPaid > 0 ? $alreadyPaid : $visitSalary;
             $remaining = max(0, round($visitSalary - $alreadyPaid, 2));
             $base = round($visitBasis * ($eligibleValue > 0 ? $work / $eligibleValue : 1), 2);

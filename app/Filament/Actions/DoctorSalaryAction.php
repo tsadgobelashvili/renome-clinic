@@ -2,9 +2,9 @@
 
 namespace App\Filament\Actions;
 
+use App\Filament\Support\SalaryCalculationPreview;
 use App\Models\Doctor;
 use App\Models\PatientGroup;
-use App\Models\SalarySettlement;
 use App\Services\DoctorCompensationCalculator;
 use App\Services\EmployeeAdvanceService;
 use App\Services\IsraeliLabSalaryItems;
@@ -45,6 +45,11 @@ class DoctorSalaryAction
                     ? 'renome-israeli-salary-modal' : '',
             ])
             ->modalCancelActionLabel('დახურვა')
+            ->registerModalActions([
+                fn ($livewire): Action => $livewire->israeliSalaryHistoryAction(),
+                fn ($livewire): Action => $livewire->payIsraeliSalaryAction(),
+                fn ($livewire): Action => $livewire->closeSalaryRoundingAction(),
+            ])
             ->visible(function (): bool {
                 $user = auth()->user();
 
@@ -72,7 +77,13 @@ class DoctorSalaryAction
                                 ->defaultPeriodStart($record->getKey(), $group));
                             self::resetLabSelection($record, $get, $set);
                             if ($group === PatientGroup::ISRAEL_PARTNER_SLUG) {
-                                $set('allocations', [SalaryAllocationFields::defaultRow(self::salaryPayable($record, $get))]);
+                                $remaining = app(\App\Services\IsraeliSalaryPayoutCarry::class)->preview($record->id,
+                                    self::salaryPayable($record, $get), [], $get('deduct_external') ? app(\App\Services\ExternalLabDebt::class)->balance($record->id) : 0)['remaining_gel'];
+                                $set('allocations', [SalaryAllocationFields::defaultRow($remaining)]);
+                                $set('close_salary_rounding', false);
+                                $set('closure_confirmed', false);
+                                $set('closure_large_confirmed', false);
+                                $set('closure_expected', null);
                             }
                         }),
                     DatePicker::make('from')
@@ -145,9 +156,6 @@ class DoctorSalaryAction
                         ->schema(SalaryAllocationFields::make(fn (Get $get, Doctor $record) => self::salaryPayable($record, $get),
                             allowEmpty: fn (Get $get, Doctor $record): bool => self::salaryPayable($record, $get) === 0.0,
                             accrued: fn (Get $get, Doctor $record) => (float) (self::salaryReport($record, $get)['totals']['GEL']['doctor_share'] ?? 0))),
-                    View::make('filament.resources.doctors.salary-outstanding')->columnSpanFull()
-                        ->visible(fn (Get $get) => $get('patient_group') === PatientGroup::ISRAEL_PARTNER_SLUG)
-                        ->viewData(fn (Doctor $record) => ['settlements' => SalarySettlement::query()->unpaidAllocations()->where('doctor_id', $record->id)->with('payouts.allocations')->get()]),
                     CheckboxList::make('selected_visit_ids')->options(fn (Get $get, Doctor $record) => collect(self::salaryReport($record, $get, true)['details'])->where('source_type', 'visit')->mapWithKeys(fn ($row) => [$row['visit_id'] => $row['patient']])->all())
                         ->view('filament.resources.doctors.salary-calculation-modal')->rules(['array'])->live()
                         ->key('salary-report')
@@ -167,10 +175,11 @@ class DoctorSalaryAction
                     View::make('filament.resources.doctors.salary-history')
                         ->columnSpanFull()
                         ->visible(fn (): bool => auth()->user()?->canViewSalaryHistory() ?? false)
-                        ->viewData(fn (Doctor $record, $livewire): array => [
+                        ->viewData(fn (Doctor $record, $livewire, Get $get): array => [
                             'doctorId' => $record->getKey(),
+                            'isIsraeli' => $get('patient_group') === PatientGroup::ISRAEL_PARTNER_SLUG,
                             'historyVisible' => $livewire->isDoctorSalaryHistoryVisible($record->getKey()),
-                            'settlements' => $livewire->doctorSalaryHistory($record->getKey()),
+                            'settlements' => $get('patient_group') === PatientGroup::ISRAEL_PARTNER_SLUG ? collect() : $livewire->doctorSalaryHistory($record->getKey()),
                         ]),
                 ]),
             ])
@@ -182,6 +191,7 @@ class DoctorSalaryAction
                     app(IsraeliSalaryPayoutService::class)->finalizeAndPay($record->id, $data['from'], $data['until'],
                         $data['selected_lab_work_ids'] ?? [], $data['allocations'] ?? [], $data['payout_request_key'], $user, (bool) ($data['deduct_external'] ?? false),
                         $data['manual_case_amounts'] ?? [], $data['selected_manual_case_ids'] ?? [], $record->israeli_visit_salary_type ? ($data['selected_visit_ids'] ?? []) : null, closure: SalaryAllocationFields::closureApproval($data));
+                    SalaryCalculationPreview::clear();
                     $record->clearCompensationSummaryCache();
                     Notification::make()->success()->title(__('salary-payout.saved'))->send();
 
@@ -197,6 +207,7 @@ class DoctorSalaryAction
                     $data['patient_group'] ?? PatientGroup::CLINIC_SLUG,
                     approvedFullDiscountItemIds: $data['approved_full_discount_item_ids'] ?? [], selectedVisitIds: $data['selected_visit_ids'] ?? [],
                 );
+                SalaryCalculationPreview::clear();
                 $record->clearCompensationSummaryCache();
                 Notification::make()->success()->title('ხელფასი დაფიქსირდა.')->send();
             });
@@ -239,7 +250,7 @@ class DoctorSalaryAction
             'patient_group' => $patientGroup,
             'percentage' => $percentage,
             'payout_request_key' => (string) Str::uuid(),
-            'allocations' => [['currency' => 'USD', 'source' => 'israeli', 'amount' => null, 'exchange_rate' => null]],
+            'allocations' => [['currency' => 'GEL', 'source' => 'israeli', 'amount' => null, 'exchange_rate' => null]],
             'selected_lab_work_ids' => $selectedLabWorkIds,
             'selected_visit_ids' => collect(app(DoctorCompensationCalculator::class)->calculate($doctor->id, $from, $until, $percentage, patientGroup: $patientGroup, israeliLabOnly: $patientGroup === PatientGroup::ISRAEL_PARTNER_SLUG)['details'])->where('source_type', 'visit')->pluck('visit_id')->map('strval')->all(),
             'selected_manual_case_ids' => [], 'manual_case_amounts' => [],
@@ -264,20 +275,20 @@ class DoctorSalaryAction
             return ['totals' => [], 'details' => [], 'percentage' => $previewPercentage];
         }
 
-        return app(DoctorCompensationCalculator::class)->calculate(
-            $doctor->getKey(),
-            $from,
-            $until,
-            $previewPercentage,
-            filled($get('cutoff_visit_id')) ? (int) $get('cutoff_visit_id') : null,
-            $get('patient_group') ?: PatientGroup::CLINIC_SLUG,
-            $allLabItems ? null : ($get('selected_lab_work_ids') ?? []),
-            $get('patient_group') === PatientGroup::ISRAEL_PARTNER_SLUG,
-            $get('approved_full_discount_item_ids') ?? [],
-            $get('manual_case_amounts') ?? [],
-            $allLabItems ? null : ($get('selected_manual_case_ids') ?? []),
-            selectedVisitIds: $allLabItems ? null : $get('selected_visit_ids'),
-        );
+        $arguments = [
+            'doctorId' => $doctor->getKey(), 'from' => $from, 'until' => $until, 'percentage' => $previewPercentage,
+            'cutoffVisitId' => filled($get('cutoff_visit_id')) ? (int) $get('cutoff_visit_id') : null,
+            'patientGroup' => $get('patient_group') ?: PatientGroup::CLINIC_SLUG,
+            'selectedLabWorkIds' => $allLabItems ? null : ($get('selected_lab_work_ids') ?? []),
+            'israeliLabOnly' => $get('patient_group') === PatientGroup::ISRAEL_PARTNER_SLUG,
+            'approvedFullDiscountItemIds' => $get('approved_full_discount_item_ids') ?? [],
+            'manualCaseAmounts' => $get('manual_case_amounts') ?? [],
+            'selectedManualCaseIds' => $allLabItems ? null : ($get('selected_manual_case_ids') ?? []),
+            'selectedVisitIds' => $allLabItems ? null : $get('selected_visit_ids'),
+        ];
+
+        return SalaryCalculationPreview::remember('report:'.hash('sha256', json_encode($arguments)),
+            fn (): array => app(DoctorCompensationCalculator::class)->calculate(...$arguments));
     }
 
     private static function labOptions(Doctor $doctor, Get $get): array
@@ -294,7 +305,7 @@ class DoctorSalaryAction
     {
         $salary = (float) (self::salaryReport($doctor, $get)['totals']['GEL']['doctor_share'] ?? 0);
 
-        return round($salary - array_sum(app(EmployeeAdvanceService::class)->doctorSalaryAllocation($doctor->id, 'GEL', $salary)), 2);
+        return round($salary - array_sum(SalaryCalculationPreview::remember('advance:'.$doctor->id.':'.$salary, fn () => app(EmployeeAdvanceService::class)->doctorSalaryAllocation($doctor->id, 'GEL', $salary))), 2);
     }
 
     private static function resetLabSelection(Doctor $doctor, Get $get, Set $set): void

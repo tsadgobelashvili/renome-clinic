@@ -35,6 +35,5 @@
                 @endforelse
             </tbody>
         </table>
-        <p class="px-2 pb-2 text-xs text-gray-500">{{ __('manual-lab-salary.help') }}</p>
     </div>
 </x-dynamic-component>

@@ -8,7 +8,7 @@
             <div class="space-y-2 p-3">
                 @foreach ($settlements as $settlement)
                     @if($settlement->uses_allocations)
-                        @include('filament.resources.doctors.salary-payout-history')
+                        @include('filament.resources.doctors.salary-payout-history', ['showPaymentDetails' => $showPaymentDetails ?? false])
                         @continue
                     @endif
                     @php

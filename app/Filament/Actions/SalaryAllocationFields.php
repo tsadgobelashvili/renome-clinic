@@ -8,7 +8,6 @@ use App\Models\PatientGroup;
 use App\Services\ExternalLabDebt;
 use App\Services\IsraeliSalaryPayoutCarry;
 use App\Services\IsraeliSalaryPayoutService;
-use App\Services\NbgExchangeRate;
 use App\Support\Currency;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Checkbox;
@@ -18,7 +17,6 @@ use Filament\Forms\Components\Repeater\TableColumn;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
-use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
@@ -46,11 +44,10 @@ class SalaryAllocationFields
             if ($record instanceof Doctor && $root('patient_group') !== PatientGroup::ISRAEL_PARTNER_SLUG) {
                 return;
             }
-            self::loadRate($get, $set);
             $key = $component->getContainer()->getStatePath(false);
             $other = collect($repeater->getState())->except($key)->sum(fn ($row) => IsraeliSalaryPayoutService::equivalent($row));
             $remaining = max(0, round($preview($root, $record, [])['remaining_gel'] - $other, 2));
-            $set('amount', self::remainingAmount($remaining, $get('currency') ?? 'USD', (float) $get('exchange_rate')));
+            $set('amount', self::remainingAmount($remaining, $get('currency') ?? 'GEL', (float) $get('exchange_rate')));
         };
 
         return [
@@ -73,8 +70,6 @@ class SalaryAllocationFields
                 }),
             Checkbox::make('closure_large_confirmed')->label('ვადასტურებ დიდ სხვაობას და მის სრულად ჩამოწერას')->default(false)
                 ->visible(fn (Get $get, $record) => (bool) $get('close_salary_rounding') && abs(self::closureDifference($preview($get, $record, $get('allocations') ?? []))) > 10),
-            TextEntry::make('payout_composition_notice')->hiddenLabel()
-                ->state(__('israeli-payout-history.allocation_notice'))->columnSpanFull(),
             Checkbox::make('deduct_external')->label('გარე სამუშაოების დაქვითვა')
                 ->helperText('მონიშვნის შეცვლისას გასაცემი თანხის განაწილება თავიდან ივსება.')->default(false)->live()->columnSpanFull()
                 ->afterStateUpdated(function (Get $get, Set $set, $record) use ($preview) {
@@ -130,9 +125,6 @@ class SalaryAllocationFields
                             if (! isset($rows[$key])) {
                                 return;
                             }
-                            if (($rows[$key]['currency'] ?? 'USD') === 'USD' && blank($rows[$key]['exchange_rate'] ?? null)) {
-                                $rows[$key]['exchange_rate'] = self::officialRate();
-                            }
                             $other = collect($rows)->except($key)->sum(fn ($row) => IsraeliSalaryPayoutService::equivalent($row));
                             $remaining = max(0, round($preview($get, $record, [])['remaining_gel'] - $other, 2));
                             $rows[$key]['amount'] = self::remainingAmount($remaining, $rows[$key]['currency'] ?? 'GEL', (float) ($rows[$key]['exchange_rate'] ?? 0));
@@ -142,12 +134,15 @@ class SalaryAllocationFields
                 ->defaultItems(1)->minItems(fn (Get $get, $record) => $get('deduct_external') || ($allowEmpty && $allowEmpty($get, $record))
                     || $balances($record)['GEL'] > 0 ? 0 : 1)->maxItems(20)->reorderable(false)->columnSpanFull()->live()
                 ->schema([
-                    Select::make('currency')->label(__('employees.payroll.currency'))->options(['GEL' => 'GEL', 'USD' => 'USD'])->default('USD')->required()->selectablePlaceholder(false)->live()
+                    Select::make('currency')->label(__('employees.payroll.currency'))->options(['GEL' => 'GEL', 'USD' => 'USD'])->default('GEL')->required()->selectablePlaceholder(false)->live()
                         ->afterStateUpdated(function (Get $get, Set $set, $component, $record) use ($autoFill) {
+                            $set('exchange_rate', null);
+                            $set('amount', null);
                             if ($get('currency') === 'USD') {
                                 $set('source', 'israeli');
+                            } else {
+                                $autoFill($get, $set, $component, $record);
                             }
-                            $autoFill($get, $set, $component, $record);
                         }),
                     Select::make('source')->label(__('salary-payout.source'))->options(fn (Get $get) => [
                         'israeli' => __('salaries.israeli'),
@@ -156,6 +151,7 @@ class SalaryAllocationFields
                     TextInput::make('amount')->label(__('salary-payout.amount'))->numeric()->type('text')->minValue(0.01)->step(0.01)->required()->live(debounce: 150),
                     TextInput::make('exchange_rate')->label(__('salary-payout.rate'))->numeric()->minValue(0.000001)->step(0.000001)
                         ->visible(fn (Get $get) => $get('currency') === 'USD')->required(fn (Get $get) => $get('currency') === 'USD')->live(debounce: 150)
+                        ->afterStateUpdated($autoFill)
                         ->afterStateHydrated(function (Get $get, Set $set, $component, $record) use ($autoFill) {
                             if (blank($get('amount'))) {
                                 $autoFill($get, $set, $component, $record);
@@ -197,31 +193,9 @@ class SalaryAllocationFields
             'reason' => $data['closure_reason'] ?? '', 'large_confirmed' => $data['closure_large_confirmed'] ?? false];
     }
 
-    private static function loadRate(Get $get, Set $set): void
-    {
-        if ($get('currency') !== 'USD' || filled($get('exchange_rate'))) {
-            return;
-        }
-        $set('exchange_rate', self::officialRate());
-    }
-
     public static function defaultRow(float $remaining): array
     {
-        $rate = self::officialRate();
-
-        return ['currency' => 'USD', 'source' => 'israeli', 'exchange_rate' => $rate,
-            'amount' => self::remainingAmount($remaining, 'USD', (float) $rate)];
-    }
-
-    private static function officialRate(): ?float
-    {
-        try {
-            return app(NbgExchangeRate::class)->usdGel();
-        } catch (\Throwable $exception) {
-            report($exception);
-            Notification::make()->warning()->title(__('salary-payout.rate_unavailable'))->send();
-
-            return null;
-        }
+        return ['currency' => 'GEL', 'source' => 'israeli', 'exchange_rate' => null,
+            'amount' => self::remainingAmount($remaining, 'GEL', 0)];
     }
 }

@@ -4,7 +4,7 @@
 @endphp
 <div class="renome-salary-allocation-summary flex flex-wrap items-center gap-x-5 gap-y-1 py-1 text-xs" data-allocation-status="{{ $status }}">
     @if(isset($roundingDifference))
-        <span>ფაქტობრივად გასაცემი თანხა (USD): <strong>{{ number_format($usdAmount,2) }}</strong></span>
+        @if($usdAmount > 0)<span>გასაცემი (USD): <strong>{{ number_format($usdAmount,2) }}</strong></span>@endif
         <span>ლარის ეკვივალენტი: <strong>{{ \App\Support\Currency::format($allocated,'GEL') }}</strong></span>
         <span>დამრგვალების სხვაობა: <strong>{{ \App\Support\Currency::format($roundingDifference,'GEL') }}</strong></span>
         @if($closing)<span>დახურვის კორექტირება: <strong>{{ \App\Support\Currency::format($roundingDifference,'GEL') }}</strong></span>@endif
@@ -22,7 +22,7 @@
         @foreach($carry['credits'] as $currency => $amount)
             @if($amount > 0)<span>{{ __('salary-payout.new_advance') }}: <strong class="tabular-nums">{{ \App\Support\Currency::format($amount, $currency) }}</strong></span>@endif
         @endforeach
-        @if($carry['advance_created_gel'] > 0)<span class="text-gray-500">{{ __('salary-payout.credit_help') }}</span>@endif
+        @if($carry['advance_created_gel'] > 0)<span class="text-gray-500">ზედმეტი თანხა ჩაითვლება მომავალი ხელფასის ავანსად.</span>@endif
     @endif
     <span @class([
         'whitespace-nowrap font-semibold',

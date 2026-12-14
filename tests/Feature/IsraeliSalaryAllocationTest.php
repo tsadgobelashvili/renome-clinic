@@ -155,14 +155,14 @@ test('GEL allocation modal accepts held cash alongside Israeli finance and histo
         ->and(app(FinanceUsdUsageService::class)->cashBalances('israeli')['GEL'])->toBe(5300.0)
         ->and(app(CashboxManager::class)->availableCashForOpening(app(CashboxManager::class)->today())['GEL'])->toBe(500.0);
     $page->call('openDoctorSalary', $this->doctor->id, 'israeli')
-        ->call('toggleDoctorSalaryHistory', $this->doctor->id)
-        ->assertMountedActionModalSee(FinanceTransaction::CASH_SOURCES['withdrawn_cash']);
+        ->mountAction('israeliSalaryHistory')->assertSet('mountedActions.1.name', 'israeliSalaryHistory');
+    expect($page->instance()->getMountedAction()->getModalContent()->render())->toContain(FinanceTransaction::CASH_SOURCES['withdrawn_cash']);
 });
 
 test('switching an allocation from GEL held cash to USD restores the Israeli source', function () {
     Livewire::test(DoctorCompensation::class)->call('openDoctorSalary', $this->doctor->id, 'israeli')
         ->set('mountedActions.0.data.allocations', [allocationRow('withdrawn_cash', 'GEL', 5200)])
-        ->set('mountedActions.0.data.allocations.0.currency', 'USD')
+        ->set('mountedActions.0.data.allocations.0.currency', 'USD')->set('mountedActions.0.data.allocations.0.exchange_rate', 2.61)
         ->assertSet('mountedActions.0.data.allocations.0.source', 'israeli')
         ->callMountedAction()->assertHasNoActionErrors();
     expect(SalaryPayout::sole()->allocations->sole()->source)->toBe('israeli')
@@ -192,24 +192,25 @@ test('Clinic source validation errors remain visible in the allocation modal', f
     expect(SalaryPayout::count())->toBe(0);
 });
 
-test('USD selection loads todays official rate and preserves a manual override', function () {
-    Cache::forget('nbg:official-rate:USD:2026-09-14');
-    Http::fake([config('services.nbg.rates_url') => Http::response('<Rates><CurrencyRate><Code>USD</Code><Quantity>1</Quantity><Rate>2.61</Rate></CurrencyRate></Rates>')]);
+test('USD selection requires a fresh manual rate and preserves an editable rounded payout', function () {
+    Cache::put('nbg:official-rate:USD:2026-09-14', 99, now()->endOfDay());
+    Http::fake();
     $page = Livewire::test(DoctorCompensation::class)->call('openDoctorSalary', $this->doctor->id, 'israeli');
     $key = array_key_first($page->get('mountedActions')[0]['data']['allocations']);
     $path = "mountedActions.0.data.allocations.$key";
-    $page->set($path.'.currency', 'USD')->assertSet($path.'.exchange_rate', 2.61)
-        ->set($path.'.amount', 1000)->assertMountedActionModalSee(['2,610.00', '2,590.00'])
-        ->set($path.'.exchange_rate', 2.7)->assertMountedActionModalSee(['2,700.00', '2,500.00'])
-        ->set($path.'.source', 'israeli')->assertSet($path.'.exchange_rate', 2.7)
-        ->set($path.'.currency', 'GEL')->assertSet($path.'.amount', 5200.0)->assertMountedActionModalSee(['5,200.00', '0.00'])
-        ->set($path.'.currency', 'USD')->assertSet($path.'.exchange_rate', 2.7)
-        ->set($path.'.amount', 1000)
+    $page->assertSet($path.'.currency', 'GEL')->assertSet($path.'.amount', 5200.0)
+        ->set($path.'.currency', 'USD')->assertSet($path.'.exchange_rate', null)->assertSet($path.'.amount', null)
+        ->set($path.'.exchange_rate', 2.5)->assertSet($path.'.amount', 2080.0)
+        ->set($path.'.amount', 1000)->assertMountedActionModalSee(['2,500.00', '2,700.00'])
+        ->set($path.'.exchange_rate', 2.7)->set($path.'.amount', 1000)
+        ->assertMountedActionModalSee(['2,700.00', '2,500.00'])
+        ->set($path.'.currency', 'GEL')->assertSet($path.'.amount', 5200.0)->assertSet($path.'.exchange_rate', null)
+        ->set($path.'.currency', 'USD')->assertSet($path.'.exchange_rate', null)->assertSet($path.'.amount', null)
+        ->set($path.'.exchange_rate', 2.7)->set($path.'.amount', 1000)
         ->callMountedAction()->assertHasNoActionErrors();
     expect(SalaryPayout::sole()->allocations()->sole()->exchange_rate)->toBe('2.700000');
-    Http::assertSentCount(1);
+    Http::assertNothingSent();
 });
-
 test('fill remaining replaces only its own row and safely completes mixed payments', function () {
     $page = Livewire::test(DoctorCompensation::class)->call('openDoctorSalary', $this->doctor->id, 'israeli')
         ->set('mountedActions.0.data.allocations', ['usd' => allocationRow('israeli', 'USD', 10, 2.61), 'gel' => allocationRow('israeli', 'GEL', 0)]);
@@ -249,26 +250,23 @@ test('unavailable official rate leaves an editable field without inventing a rat
         ->assertMountedActionModalSee('2,610.00')->callMountedAction()->assertHasNoActionErrors();
 });
 
-test('initial and added USD rows auto fill only the unpaid unallocated amount', function () {
+test('initial and added GEL rows fill only the unpaid unallocated amount and USD waits for a manual rate', function () {
     $page = Livewire::test(DoctorCompensation::class)->call('openDoctorSalary', $this->doctor->id, 'israeli');
     $rows = $page->get('mountedActions')[0]['data']['allocations'];
     $key = array_key_first($rows);
-    expect($rows[$key]['currency'])->toBe('USD')->and((float) $rows[$key]['exchange_rate'])->toBe(2.61)
-        ->and((float) $rows[$key]['amount'])->toBe(1992.33);
+    expect($rows[$key]['currency'])->toBe('GEL')->and($rows[$key]['exchange_rate'])->toBeNull()
+        ->and((float) $rows[$key]['amount'])->toBe(5200.0);
     $page->set("mountedActions.0.data.allocations.$key.amount", 1000)
         ->call('mountAction', 'add', [], ['schemaComponent' => 'mountedActionSchema0.allocations']);
     $rows = $page->get('mountedActions')[0]['data']['allocations'];
     $new = array_key_last($rows);
-    expect($rows[$new]['currency'])->toBe('USD')->and((float) $rows[$new]['exchange_rate'])->toBe(2.61)
-        ->and((float) $rows[$new]['amount'])->toBe(992.33);
-    $page->set("mountedActions.0.data.allocations.$new.currency", 'GEL')
-        ->assertSet("mountedActions.0.data.allocations.$new.amount", 2590.0)->assertMountedActionModalSee('data-allocation-status="complete"', false);
-    $page->set("mountedActions.0.data.allocations.$new.amount", 2000)
-        ->assertMountedActionModalSee('data-allocation-status="remaining"', false)
-        ->set("mountedActions.0.data.allocations.$new.exchange_rate", 3)
-        ->assertSet("mountedActions.0.data.allocations.$new.amount", 2000);
+    expect($rows[$new]['currency'])->toBe('GEL')->and((float) $rows[$new]['amount'])->toBe(4200.0);
+    $path = "mountedActions.0.data.allocations.$new";
+    $page->set($path.'.currency', 'USD')->assertSet($path.'.exchange_rate', null)->assertSet($path.'.amount', null)
+        ->set($path.'.exchange_rate', 2.5)->assertSet($path.'.amount', 1680.0)
+        ->set($path.'.amount', 1700)->assertSet($path.'.amount', 1700)
+        ->set($path.'.currency', 'GEL')->assertSet($path.'.amount', 4200.0)->assertSet($path.'.exchange_rate', null);
 });
-
 test('summary shows remaining complete and orange advance with identical value font styling', function () {
     app()->setLocale('ka');
     foreach ([900 => ['remaining', 'დარჩენილი', 'text-gray-900'], 0 => ['complete', 'დარჩენილი', 'text-success-600'], -150 => ['advance', 'ავანსი', 'text-orange-600']] as $remaining => [$state, $label, $color]) {
@@ -283,13 +281,15 @@ test('manual excess stays visible and is saved as a GEL advance', function () {
     app()->setLocale('ka');
     $page = Livewire::test(DoctorCompensation::class)->call('openDoctorSalary', $this->doctor->id, 'israeli');
     $key = array_key_first($page->get('mountedActions')[0]['data']['allocations']);
-    $page->set("mountedActions.0.data.allocations.$key.amount", 2000)
+    $page->set("mountedActions.0.data.allocations.$key.currency", 'USD')
+        ->set("mountedActions.0.data.allocations.$key.exchange_rate", 2.61)
+        ->set("mountedActions.0.data.allocations.$key.amount", 2000)
         ->assertMountedActionModalSee(['ავანსი', '20.00', 'text-orange-600'])
         ->callMountedAction()->assertHasNoActionErrors();
     expect(SalaryPayout::count())->toBe(1)->and((float) SalaryPayout::sole()->advance_created_gel)->toBe(20.0);
 });
 
-test('switching the doctor profile to Israeli initializes USD without loading NBG for Clinic', function () {
+test('switching the doctor profile to Israeli initializes GEL without loading NBG', function () {
     Cache::forget('nbg:official-rate:USD:2026-09-14');
     Http::fake([config('services.nbg.rates_url') => Http::response('<Rates><CurrencyRate><Code>USD</Code><Quantity>1</Quantity><Rate>2.61</Rate></CurrencyRate></Rates>')]);
     $page = Livewire::test(ViewDoctor::class, ['record' => $this->doctor->getRouteKey()])
@@ -297,6 +297,6 @@ test('switching the doctor profile to Israeli initializes USD without loading NB
     Http::assertNothingSent();
     $page->set('mountedActions.0.data.patient_group', PatientGroup::ISRAEL_PARTNER_SLUG);
     $row = collect($page->get('mountedActions')[0]['data']['allocations'])->first();
-    expect($row['currency'])->toBe('USD')->and((float) $row['amount'])->toBe(1992.33)->and((float) $row['exchange_rate'])->toBe(2.61);
-    Http::assertSentCount(1);
+    expect($row['currency'])->toBe('GEL')->and((float) $row['amount'])->toBe(5200.0)->and($row['exchange_rate'])->toBeNull();
+    Http::assertNothingSent();
 });

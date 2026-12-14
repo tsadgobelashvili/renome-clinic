@@ -127,8 +127,8 @@ test('salary history shows the saved GEL funding split', function () {
     $this->travelTo('2026-09-07 10:00:00');
     [$doctor] = gelSalaryFundingFixture(300);
     settleGelFundedSalary($doctor);
-    Livewire::actingAs(User::factory()->create(['role' => User::ROLE_OWNER]))->test(DoctorCompensation::class)
+    $page = Livewire::actingAs(User::factory()->create(['role' => User::ROLE_OWNER]))->test(DoctorCompensation::class)
         ->call('openDoctorSalary', $doctor->id, 'israeli')
-        ->call('toggleDoctorSalaryHistory', $doctor->id)
-        ->assertMountedActionModalSee(['800.00 GEL paid', '300.00 Israeli', '500.00 Clinic']);
+        ->mountAction('israeliSalaryHistory')->assertSet('mountedActions.1.name', 'israeliSalaryHistory');
+    expect($page->instance()->getMountedAction()->getModalContent()->render())->toContain('800.00 GEL paid', '300.00 Israeli', '500.00 Clinic');
 });

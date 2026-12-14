@@ -272,7 +272,9 @@ test('the real salary modal accepts a rounded payout and the next modal deducts 
     $case->mainWorks()->create(['material' => 'zircon', 'quantity' => 1]);
     $page = Livewire::test(DoctorCompensation::class)->call('openDoctorSalary', $this->doctor->id, 'israeli');
     $key = array_key_first($page->get('mountedActions')[0]['data']['allocations']);
-    $page->set("mountedActions.0.data.allocations.$key.amount", 2000)
+    $page->set("mountedActions.0.data.allocations.$key.currency", 'USD')
+        ->set("mountedActions.0.data.allocations.$key.exchange_rate", 2.5)
+        ->set("mountedActions.0.data.allocations.$key.amount", 2000)
         ->assertMountedActionModalSee(['5.00', __('salary-payout.new_advance')])->callMountedAction()->assertHasNoActionErrors();
     expect((float) SalarySettlement::sole()->salary_total)->toBe(4995.0)->and($this->credits->balances($this->doctor->id)['GEL'])->toBe(5.0);
     $this->doctor->update(['israeli_lab_zircon_rate' => 3750]);
@@ -280,7 +282,7 @@ test('the real salary modal accepts a rounded payout and the next modal deducts 
     $later->mainWorks()->create(['material' => 'zircon', 'quantity' => 1]);
     $next = Livewire::test(DoctorCompensation::class)->call('openDoctorSalary', $this->doctor->id, 'israeli');
     $row = collect($next->get('mountedActions')[0]['data']['allocations'])->first();
-    expect((float) $row['amount'])->toBe(1498.0);
+    expect($row['currency'])->toBe('GEL')->and((float) $row['amount'])->toBe(3745.0)->and($row['exchange_rate'])->toBeNull();
     $next->assertMountedActionModalSee([__('salary-payout.previous_advance'), __('salary-payout.advance_applied')]);
 });
 
@@ -306,4 +308,91 @@ test('partial work composition counts an applied rounding credit exactly once ac
         ->and((float) $last->composition_snapshot['items'][0]['remaining'])->toBe(0.0)
         ->and((float) $last->composition_snapshot['remaining_after'])->toBe(0.0)
         ->and($first->fresh()->composition_snapshot)->toBe($snapshot);
+});
+
+it('opens nested Israeli history, payment details and explicit closure from both salary entry points', function (string $surface) {
+    $settlement = ($this->settlement)(3920);
+    $payout = ($this->pay)($settlement, 1560);
+    $movements = PartnerFinanceTransaction::count();
+    if ($surface === 'profile') {
+        $page = Livewire::test(\App\Filament\Resources\Doctors\Pages\ViewDoctor::class, ['record' => $this->doctor->id])
+            ->mountAction(\Filament\Actions\Testing\TestAction::make('calculateSalary')->schemaComponent('compensation'), ['source' => 'israeli']);
+    } else {
+        $page = Livewire::test(DoctorCompensation::class)->call('prepareDoctorSalary', $this->doctor->id)
+            ->mountAction('calculateSalary', ['source' => 'israeli']);
+    }
+    $page->assertMountedActionModalDontSee('data-salary-settlement=', escape: false)
+        ->mountAction('israeliSalaryHistory')
+        ->assertSet('mountedActions.1.name', 'israeliSalaryHistory');
+    expect($page->instance()->getMountedAction()->getModalContent()->render())->toContain('20.00');
+    $page->mountAction('israeliPayoutDetails', ['key' => 'payout:'.$payout->id])
+        ->assertSet('mountedActions.2.name', 'israeliPayoutDetails');
+    expect($page->instance()->getMountedAction()->getModalContent()->render())->toContain('1,560.00');
+    $page->unmountAction(false)
+        ->mountAction('closeSalaryRounding', ['settlement' => $settlement->id])
+        ->assertSet('mountedActions.2.name', 'closeSalaryRounding')
+        ->assertMountedActionModalSee('ვადასტურებ 20 GEL კორექტირებას')
+        ->unmountAction(false);
+    expect($settlement->roundingClosure()->exists())->toBeFalse()
+        ->and(PartnerFinanceTransaction::count())->toBe($movements);
+    $page->mountAction('closeSalaryRounding', ['settlement' => $settlement->id])
+        ->callMountedAction()->assertHasActionErrors()
+        ->fillForm(roundingApproval(20))->callMountedAction()->assertHasNoErrors()
+        ->assertSet('mountedActions.1.name', 'israeliSalaryHistory');
+    expect($page->instance()->getMountedAction()->getModalContent()->render())->toContain('სრულად დახურული');
+    expect($this->service->remaining($settlement))->toBe(0.0)
+        ->and(PartnerFinanceTransaction::count())->toBe($movements)
+        ->and(FinanceTransaction::count())->toBe(0)
+        ->and(CashboxTransaction::count())->toBe(0);
+    $page->mountAction('closeSalaryRounding', ['settlement' => $settlement->id])
+        ->fillForm(roundingApproval(20))->callMountedAction()->assertHasActionErrors();
+    expect($settlement->roundingClosure()->count())->toBe(1);
+})->with(['profile', 'payroll']);
+
+it('pays the remaining salary inside nested Israeli history and refreshes that history', function () {
+    $settlement = ($this->settlement)(3920);
+    ($this->pay)($settlement, 1560);
+    $page = Livewire::test(DoctorCompensation::class)->call('prepareDoctorSalary', $this->doctor->id)
+        ->mountAction('calculateSalary', ['source' => 'israeli'])
+        ->mountAction('israeliSalaryHistory')
+        ->mountAction('payIsraeliSalary', ['settlement' => $settlement->id])
+        ->assertSet('mountedActions.2.name', 'payIsraeliSalary')
+        ->callMountedAction()->assertHasNoErrors()
+        ->assertSet('mountedActions.1.name', 'israeliSalaryHistory');
+    expect($page->instance()->getMountedAction()->getModalContent()->render())->not->toContain('ნაშთის დახურვა');
+    expect($this->service->remaining($settlement))->toBe(0.0)
+        ->and($settlement->payouts()->count())->toBe(2)
+        ->and((float) PartnerFinanceTransaction::where('currency', 'USD')->sum('amount'))->toBe(1560.0)
+        ->and((float) PartnerFinanceTransaction::where('currency', 'GEL')->sum('amount'))->toBe(20.0)
+        ->and($settlement->roundingClosure()->exists())->toBeFalse();
+});
+
+it('rejects unauthorized history mounting even when the hidden action name is submitted directly', function () {
+    $admin = User::factory()->create(['role' => User::ROLE_ADMINISTRATOR]);
+    $page = Livewire::actingAs($admin)->test(DoctorCompensation::class)->call('prepareDoctorSalary', $this->doctor->id)
+        ->mountAction('calculateSalary', ['source' => 'israeli'])
+        ->mountAction('israeliSalaryHistory');
+    expect($page->get('mountedActions'))->toHaveCount(1);
+    expect(\App\Models\SalaryRoundingClosure::count())->toBe(0);
+});
+
+it('rejects a settlement belonging to another doctor from the nested history closure action', function () {
+    $other = Doctor::create(['first_name' => 'Another', 'last_name' => 'Doctor']);
+    $settlement = ($this->settlement)(3920, $other);
+    $page = Livewire::test(DoctorCompensation::class)->call('prepareDoctorSalary', $this->doctor->id)
+        ->mountAction('calculateSalary', ['source' => 'israeli'])
+        ->mountAction('israeliSalaryHistory');
+    expect(fn () => $page->mountAction('closeSalaryRounding', ['settlement' => $settlement->id]))
+        ->toThrow(\Illuminate\Database\Eloquent\ModelNotFoundException::class);
+    expect($settlement->roundingClosure()->exists())->toBeFalse();
+});
+
+it('renders Israeli settlements newest first in the separate history modal', function () {
+    $older = ($this->settlement)(100);
+    $this->travel(1)->seconds();
+    $newer = ($this->settlement)(200);
+    $page = Livewire::test(DoctorCompensation::class)->call('prepareDoctorSalary', $this->doctor->id)
+        ->mountAction('calculateSalary', ['source' => 'israeli'])->mountAction('israeliSalaryHistory');
+    $html = $page->instance()->getMountedAction()->getModalContent()->render();
+    expect(strpos($html, 'data-salary-settlement="'.$newer->id.'"'))->toBeLessThan(strpos($html, 'data-salary-settlement="'.$older->id.'"'));
 });
