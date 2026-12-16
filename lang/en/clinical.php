@@ -1,5 +1,6 @@
 <?php
 return [
+    'bone_graft_material' => 'Bone graft material',
     'short_upper'=>'Upper','short_lower'=>'Lower','upper_quantity'=>'Upper jaw','lower_quantity'=>'Lower jaw','total_quantity'=>'Total',
     'lab_name_search'=>'First name, last name','patient_full_name'=>'Patient full name','lab_work_date'=>'Work date','lab_material'=>'Material / work',
     'pdf_doctor'=>'Doctor','pdf_date'=>'Date','address'=>'Address','telephone'=>'Telephone',

@@ -1,5 +1,6 @@
 <?php
 return [
+    'bone_graft_material' => 'ძვლის მასალა',
     'short_upper'=>'ზედა','short_lower'=>'ქვედა','upper_quantity'=>'ზედა ყბა','lower_quantity'=>'ქვედა ყბა','total_quantity'=>'სულ',
     'lab_name_search'=>'სახელი, გვარი','patient_full_name'=>'პაციენტის სახელი და გვარი','lab_work_date'=>'სამუშაოს თარიღი','lab_material'=>'მასალა / სამუშაო',
     'pdf_doctor'=>'ექიმი','pdf_date'=>'თარიღი','address'=>'მისამართი','telephone'=>'ტელეფონი',

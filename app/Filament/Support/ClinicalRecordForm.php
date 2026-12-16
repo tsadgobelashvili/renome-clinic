@@ -20,6 +20,11 @@ use Illuminate\Support\Str;
 
 final class ClinicalRecordForm
 {
+    private static function patientLabel(Patient $patient): string
+    {
+        return $patient->full_name.($patient->birth_date ? ' · '.$patient->birth_date->format('d.m.Y') : '');
+    }
+
     public static function schema(?int $patientId = null, ?int $recordId = null, bool $therapyCorrection = false): array
     {
         return [Hidden::make('request_key')->default(fn () => (string) Str::uuid())->required(), Hidden::make('version'),
@@ -29,9 +34,9 @@ final class ClinicalRecordForm
                 Select::make('patient_id')->label(__('clinical.patient'))->default($patientId)->required()->searchable()->live()
                     ->validationMessages(['required' => __('clinical.validation.patient')])
                     ->disabled($patientId !== null || $recordId !== null)->dehydrated()
-                    ->getSearchResultsUsing(fn (string $search) => Patient::searchForClinic($search)->limit(30)->get(['id', 'first_name', 'last_name', 'patient_number'])
-                        ->mapWithKeys(fn ($p) => [$p->id => $p->full_name.' · '.$p->formatted_patient_number])->all())
-                    ->getOptionLabelUsing(fn ($value) => Patient::find($value)?->full_name)
+                    ->getSearchResultsUsing(fn (string $search) => Patient::searchForClinic($search)->limit(30)->get(['id', 'first_name', 'last_name', 'birth_date'])
+                        ->mapWithKeys(fn ($p) => [$p->id => self::patientLabel($p)])->all())
+                    ->getOptionLabelUsing(fn ($value) => ($patient = Patient::find($value)) ? self::patientLabel($patient) : null)
                     ->afterStateUpdated(function ($state, $old, Get $get, Set $set) use ($patientId, $recordId): void {
                         if ($patientId !== null || $recordId !== null) {
                             $set('patient_id', $patientId ?? $old);

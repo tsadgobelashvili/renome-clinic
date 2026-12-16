@@ -49,7 +49,15 @@ final class ClinicalHistoryPresentation
             }
             if (filled($d['notes'] ?? null)) $notes[] = $d['notes'];
             if ($notes) $details[] = $t('notes').$original.': '.implode('; ', array_unique($notes));
-            $rows[] = ['date' => isset($d['treatment_date']) ? \Carbon\Carbon::parse($d['treatment_date'])->format('d.m.Y') : $raw['date'], 'procedure' => $label, 'location' => filled($location) ? $location : '—', 'quantity' => $quantity, 'details' => $details];
+            $displayDetails = [];
+            if (($procedure['type'] ?? null) === 'implantation' && filled($d['manufacturer_name'] ?? null)) {
+                $displayDetails[] = $t('manufacturer').': '.$d['manufacturer_name'];
+            }
+            if (in_array($procedure['type'] ?? null, ['augmentation', 'sinus_lift'], true) && filled($d['graft_name'] ?? null)) {
+                $displayDetails[] = $t('bone_graft_material').': '.$d['graft_name'];
+            }
+            if ($notes) $displayDetails[] = $t('notes').$original.': '.implode('; ', array_unique($notes));
+            $rows[] = ['date' => isset($d['treatment_date']) ? \Carbon\Carbon::parse($d['treatment_date'])->format('d.m.Y') : $raw['date'], 'procedure' => $label, 'location' => filled($location) ? $location : '—', 'quantity' => $quantity, 'details' => $details, 'display_details' => $displayDetails, 'jaw_quantities' => $jaws];
         }
         return ['needs_confirmation'=>collect($raw['procedures'])->contains(fn ($p) => !empty($p['inferred']) || !empty($p['source_changed'])), 'patient'=>$raw['patient'], 'doctor'=>$raw['doctor'], 'date'=>$raw['date'], 'procedures'=>$rows,
             'notes'=>filled($raw['notes'] ?? null) ? $raw['notes'] : null, 'recommendations'=>filled($raw['recommendations'] ?? null) ? $raw['recommendations'] : null];

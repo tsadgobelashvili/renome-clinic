@@ -12,15 +12,15 @@
 <div class="meta"><strong>{{ $labels['patient'] }}:</strong> {{ $patient['name'] }}<br><strong>{{ $labels['birth_date'] }}:</strong> {{ $patient['birth_date'] ?: '—' }}<br><strong>{{ $labels['history_number'] }}:</strong> {{ $patient['number'] }}
 @if($period === 'range')<br>{{ $labels['period'] }}: {{ \Carbon\Carbon::parse($from)->format('d.m.Y') }} - {{ \Carbon\Carbon::parse($until)->format('d.m.Y') }}@endif</div>
 @forelse($visits as $visit)
-<table class="visit"><colgroup><col style="width:13%"><col style="width:23%"><col style="width:18%"><col style="width:9%"><col style="width:37%"></colgroup><thead><tr><td colspan="5" class="visit-meta"><strong>{{ $labels['pdf_doctor'] }}:</strong> {{ $visit['doctor'] ?? '—' }}<br><strong>{{ $labels['pdf_date'] }}:</strong> {{ $visit['date'] }}</td></tr><tr><th>{{ __('clinical.date', [], $language) }}</th><th style="width:23%">{{ $labels['procedure'] }}</th><th style="width:18%">{{ $labels['teeth_location'] }}</th><th style="width:9%">{{ $labels['quantity'] }}</th><th style="width:37%">{{ $labels['material_details'] }}</th></tr></thead><tbody>
+<table class="visit"><colgroup><col style="width:16%"><col style="width:49%"><col style="width:23%"><col style="width:12%"></colgroup><thead><tr><td colspan="4" class="visit-meta"><strong>{{ $labels['pdf_doctor'] }}:</strong> {{ $visit['doctor'] ?? '—' }}<br><strong>{{ $labels['pdf_date'] }}:</strong> {{ $visit['date'] }}</td></tr><tr><th>{{ __('clinical.date', [], $language) }}</th><th style="width:49%">{{ $labels['procedure'] }}</th><th style="width:23%">{{ $labels['teeth_location'] }}</th><th style="width:12%">{{ $labels['quantity'] }}</th></tr></thead><tbody>
 @foreach($visit['procedures'] as $row)
-    @php($chunks = mb_str_split(implode("\n", $row['details']), 600) ?: [''])
-    @foreach($chunks as $chunk)<tr @if($loop->last && $loop->parent->last && (filled($visit['notes']) || filled($visit['recommendations']))) style="page-break-after:avoid" @endif><td>{{ $loop->first ? $row['date'] : '' }}</td><td>{{ $loop->first ? $row['procedure'] : '' }}</td><td>{{ $loop->first ? $row['location'] : '' }}</td><td>{{ $loop->first ? $row['quantity'] : '' }}</td><td style="white-space:pre-wrap">{{ $chunk }}</td></tr>@endforeach
+    @php($chunks = mb_str_split(implode("\n", $row['display_details']), 600) ?: [''])
+    @foreach($chunks as $chunk)<tr @if($loop->last && $loop->parent->last && (filled($visit['notes']) || filled($visit['recommendations']))) style="page-break-after:avoid" @endif><td>{{ $loop->first ? $row['date'] : '' }}</td><td>{{ $loop->first ? $row['procedure'] : '' }}@if(filled($chunk))<div style="font-size:9px;color:#64748b;white-space:pre-wrap">{{ $chunk }}</div>@endif</td><td>{{ $loop->first ? $row['location'] : '' }}</td><td>{{ $loop->first ? $row['quantity'] : '' }}@if($loop->first && filled($row['jaw_quantities']))<div style="font-size:9px;color:#64748b">{{ $row['jaw_quantities'] }}</div>@endif</td></tr>@endforeach
 @endforeach
 @foreach(['notes','recommendations'] as $field)
     @if(filled($visit[$field]))
         @foreach(mb_str_split($visit[$field], 600) as $chunk)
-            <tr><td colspan="5" class="note">@if($loop->first)<strong>{{ $labels[$field] }}@if($language === 'en' && empty($visit['translation_confirmed'])) <span class="original">({{ $labels['original_text'] }})</span>@endif:</strong> @endif{{ $chunk }}</td></tr>
+            <tr><td colspan="4" class="note">@if($loop->first)<strong>{{ $labels[$field] }}@if($language === 'en' && empty($visit['translation_confirmed'])) <span class="original">({{ $labels['original_text'] }})</span>@endif:</strong> @endif{{ $chunk }}</td></tr>
         @endforeach
     @endif
 @endforeach
