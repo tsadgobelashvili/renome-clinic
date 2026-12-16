@@ -138,7 +138,7 @@ test('HR job positions remain separate from application roles and technician cla
         'position_id' => $positions->firstWhere('name', 'Technician')->id, 'user_id' => $user->id]);
     $this->actingAs($user);
 
-    expect(User::ROLES)->toBe(['owner', 'administrator', 'lab_technician'])
+    expect(User::ROLES)->toBe(['owner', 'administrator', 'lab_technician', 'assistant', 'clinical'])
         ->and($user->fresh()->role)->toBe(User::ROLE_ADMINISTRATOR)
         ->and(Employee::activeTechnicians()->whereKey($employee)->exists())->toBeTrue();
     $this->get(DoctorCompensation::getUrl(['staff' => 'employees']))->assertForbidden();

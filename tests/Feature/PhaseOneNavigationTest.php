@@ -34,7 +34,7 @@ test('the owner has seven ordered workspaces with each authorized destination ex
 
     expect(phaseOneNavigationMap())->toBe([
         '' => ['მთავარი'],
-        'კლინიკა' => ['პაციენტები', 'ისრაელის პაციენტები', 'ვიზიტები'],
+        'კლინიკა' => ['პაციენტები', 'ისრაელის პაციენტები', 'მკურნალობის ისტორია', 'ვიზიტები'],
         'ლაბორატორია' => ['სამუშაოები', 'გარე შეკვეთები'],
         'HR / პერსონალი' => ['ექიმები', 'თანამშრომლები', 'ტექნიკოსები', 'პოზიციები', 'ხელფასები'],
         'ფინანსები' => ['საერთო', 'ისრაელი', 'სალარო', 'ბანკი', 'შესყიდვები'],
@@ -42,7 +42,7 @@ test('the owner has seven ordered workspaces with each authorized destination ex
         'ადმინისტრირება' => ['მომხმარებლები', 'მომსახურებების კატალოგი', 'ხარჯების კატეგორიები', 'პროდუქტები'],
     ]);
     $items = collect(filament()->getNavigation())->flatMap(fn ($group) => $group->getItems());
-    expect($items->map(fn ($item) => $item->getUrl())->unique())->toHaveCount(21);
+    expect($items->map(fn ($item) => $item->getUrl())->unique())->toHaveCount(22);
     foreach ($items as $item) {
         expect($item->getChildItems())->toBeEmpty();
     }

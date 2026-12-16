@@ -18,6 +18,9 @@ use Illuminate\Validation\ValidationException;
 
 class Patient extends Model
 {
+    protected static function boot(): void {
+        parent::boot();static::addGlobalScope('clinical_patient_scope',function($q){if(auth()->user()?->isClinicalUser())$q->where('patients.patient_group_id',\App\Models\PatientGroup::israelPartnerId());});
+    }
     protected $hidden = ['personal_id_hash'];
 
     /** @var array{gross_amount: float, discount_amount: float, net_amount: float, paid_amount: float, remaining_amount: float}|null */
@@ -356,6 +359,8 @@ class Patient extends Model
     {
         return $this->hasMany(PartnerPatientPayment::class);
     }
+
+    public function clinicalRecords(): HasMany { return $this->hasMany(ClinicalRecord::class); }
 
     /** @return array<string, float> */
     public function getPartnerPaymentTotals(): array

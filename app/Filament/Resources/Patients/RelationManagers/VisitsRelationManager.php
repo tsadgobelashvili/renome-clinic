@@ -17,6 +17,8 @@ class VisitsRelationManager extends RelationManager
 {
     protected static string $relationship = 'visits';
 
+    public static function canViewForRecord(\Illuminate\Database\Eloquent\Model $ownerRecord, string $pageClass): bool { return auth()->user()?->canManageClinicOperations() ?? false; }
+
     protected static ?string $title = 'ისტორია';
 
     public static function getTitle(\Illuminate\Database\Eloquent\Model $ownerRecord, string $pageClass): string
@@ -26,6 +28,7 @@ class VisitsRelationManager extends RelationManager
 
     public function table(Table $table): Table
     {
+        abort_unless(auth()->user()?->canManageClinicOperations(), 403);
         $doctorOptions = Doctor::query()
             ->whereHas('visits', fn (Builder $query): Builder => $query
                 ->where('patient_id', $this->getOwnerRecord()->getKey()))

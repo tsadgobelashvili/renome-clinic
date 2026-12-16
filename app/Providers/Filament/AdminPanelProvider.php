@@ -39,6 +39,12 @@ class AdminPanelProvider extends PanelProvider
     {
         DatePicker::configureUsing(fn (DatePicker $component): DatePicker => $component->native(false));
         DateTimePicker::configureUsing(fn (DateTimePicker $component): DateTimePicker => $component->native(false));
+        \Filament\Forms\Components\TextInput::configureUsing(function($field){
+            if(in_array($field->getName(),['name','email'],true)){
+                $locked=fn($livewire)=>auth()->user()?->isClinicalUser() && $livewire instanceof \Filament\Auth\Pages\EditProfile;
+                $field->disabled($locked)->dehydrated(fn($livewire)=>!$locked($livewire));
+            }
+        });
 
         return $panel
             ->default()
@@ -54,7 +60,8 @@ class AdminPanelProvider extends PanelProvider
             ->sidebarWidth('16rem')
             ->collapsedSidebarWidth('4rem')
             ->maxContentWidth(Width::Full)
-            ->homeUrl(fn () => auth()->user()?->isLabTechnician() ? LabCaseResource::getUrl() : Dashboard::getUrl())
+            ->homeUrl(function(){if(auth()->user()?->isClinicalUser())return \App\Filament\Resources\PartnerPatients\PartnerPatientResource::getUrl();
+                return auth()->user()?->isAssistant() ? (\App\Support\ClinicalFeatureAccess::allows(auth()->user()) ? \App\Filament\Pages\ClinicalHistory::getUrl() : \App\Filament\Resources\Patients\PatientResource::getUrl()) : (auth()->user()?->isLabTechnician() ? LabCaseResource::getUrl() : Dashboard::getUrl());})
             ->profile()
             ->userMenu(position: UserMenuPosition::Sidebar)
             ->breadcrumbs(false)
@@ -104,6 +111,7 @@ class AdminPanelProvider extends PanelProvider
             ->middleware([ApplyUserLocale::class], isPersistent: true)
             ->authMiddleware([
                 Authenticate::class,
+                \App\Http\Middleware\ClinicalUserBoundary::class,
                 RestrictLabTechnicianAccess::class,
                 AuthorizePanelPage::class,
             ], isPersistent: true);

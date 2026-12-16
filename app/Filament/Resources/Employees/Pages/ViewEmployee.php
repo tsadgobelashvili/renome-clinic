@@ -67,6 +67,7 @@ class ViewEmployee extends ViewRecord
                 Notification::make()->title(__('employees.payroll.saved'))->success()->send();
             });
     }
+    public function clinicalAccountAction(): Action {return \App\Filament\Support\ClinicalAccountAction::make();}
 
     public function payrollHistoryAction(): Action
     {

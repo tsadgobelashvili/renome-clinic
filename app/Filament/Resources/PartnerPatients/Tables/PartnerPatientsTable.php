@@ -15,6 +15,7 @@ class PartnerPatientsTable
 {
     public static function configure(Table $table): Table
     {
+        if ((auth()->user()?->isAssistant() || auth()->user()?->isClinicalUser())) { return \App\Filament\Resources\Patients\Tables\PatientsTable::clinicalTable($table); }
         return $table
             ->splitSearchTerms(false)
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with([

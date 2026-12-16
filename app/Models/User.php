@@ -24,8 +24,10 @@ class User extends Authenticatable implements FilamentUser
     public const ROLE_LAB_TECHNICIAN = 'lab_technician';
 
     public const ROLE_ADMINISTRATOR = 'administrator';
+    public const ROLE_ASSISTANT = 'assistant';
+    public const ROLE_CLINICAL = 'clinical';
 
-    public const ROLES = [self::ROLE_OWNER, self::ROLE_ADMINISTRATOR, self::ROLE_LAB_TECHNICIAN];
+    public const ROLES = [self::ROLE_OWNER, self::ROLE_ADMINISTRATOR, self::ROLE_LAB_TECHNICIAN, self::ROLE_ASSISTANT,self::ROLE_CLINICAL];
 
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable;
@@ -58,10 +60,12 @@ class User extends Authenticatable implements FilamentUser
 
     public function canAccessPanel(Panel $panel): bool
     {
+        if($this->isClinicalUser())return $this->hasClinicalAccess();
         return (bool) $this->is_active && in_array($this->role, [
             self::ROLE_OWNER,
             self::ROLE_ADMINISTRATOR,
             self::ROLE_LAB_TECHNICIAN,
+            self::ROLE_ASSISTANT,
         ], true);
     }
 
@@ -99,6 +103,17 @@ class User extends Authenticatable implements FilamentUser
     {
         return $this->role === self::ROLE_LAB_TECHNICIAN;
     }
+
+    public function isAssistant(): bool { return $this->role === self::ROLE_ASSISTANT; }
+    public function isClinicalUser(): bool {return $this->role===self::ROLE_CLINICAL;}
+    public function clinicalAccess(): HasOne {return $this->hasOne(ClinicalUserAccess::class);}
+    public function hasClinicalAccess(): bool {
+        if(!$this->is_active||!$this->isClinicalUser())return false;
+        $a=$this->clinicalAccess()->where('enabled',true)->first();
+        return $a && ($a->doctor_id ? Doctor::whereKey($a->doctor_id)->where('is_active',true)->exists() : Employee::whereKey($a->employee_id)->where('is_active',true)->where('user_id',$this->id)->whereHas('position',fn($q)=>$q->assistant())->exists());
+    }
+    public function canViewClinicalHistory(): bool { return $this->is_active && ($this->isOwner() || $this->isAdministrator() || $this->isAssistant() || $this->hasClinicalAccess()); }
+    public function canWriteClinicalHistory(): bool { return $this->is_active && ($this->isOwner() || $this->isAssistant() || $this->hasClinicalAccess()); }
 
     public function labWorkItems(): HasMany
     {

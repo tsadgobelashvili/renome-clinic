@@ -20,6 +20,8 @@ class PartnerPaymentsRelationManager extends RelationManager
 
     protected static string $relationship = 'partnerPayments';
 
+    public static function canViewForRecord(\Illuminate\Database\Eloquent\Model $ownerRecord, string $pageClass): bool { return auth()->user()?->canManageOwnerModules() ?? false; }
+
     protected static ?string $title = 'გადახდები';
 
     public function isReadOnly(): bool
@@ -66,6 +68,7 @@ class PartnerPaymentsRelationManager extends RelationManager
 
     public function table(Table $table): Table
     {
+        \Illuminate\Support\Facades\Gate::authorize('viewAny', \App\Models\PartnerPatientPayment::class);
         return $table
             ->header(fn () => view('filament.resources.partner-patients.payment-header', ['totals' => $this->getOwnerRecord()->getPartnerPaymentTotals()]))
             ->striped()

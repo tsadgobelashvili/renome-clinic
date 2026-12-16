@@ -13,6 +13,7 @@ class PartnerPatientInfolist
 {
     public static function configure(Schema $schema): Schema
     {
+        if (auth()->user()?->isAssistant()) { return $schema->components([\App\Filament\Resources\Patients\Schemas\PatientInfolist::informationSection()]); }
         return $schema->columns(1)->components([
             Section::make('პაციენტის ინფორმაცია')
                 ->schema([

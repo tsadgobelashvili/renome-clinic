@@ -21,6 +21,7 @@ class PatientsTable
 {
     public static function configure(Table $table): Table
     {
+        if ((auth()->user()?->isAssistant() || auth()->user()?->isClinicalUser())) { return self::clinicalTable($table); }
         return $table
             ->splitSearchTerms(false)
             ->modifyQueryUsing(fn (Builder $query): Builder => $query
@@ -180,4 +181,18 @@ class PatientsTable
             ]))
             ->defaultSort('created_at', 'desc');
     }
+
+    public static function clinicalTable(Table $table): Table
+    {
+        return $table->splitSearchTerms(false)->modifyQueryUsing(fn (Builder $query) => $query->with('patientGroup'))
+            ->columns([
+                TextColumn::make('full_name')->label('პაციენტი')->searchable(query: fn (Builder $query, string $search) => $query->searchForClinic($search)),
+                TextColumn::make('formatted_patient_number')->label('ისტორიის ნომერი'),
+                TextColumn::make('birth_date')->label('დაბადების თარიღი')->date('d.m.Y'),
+                TextColumn::make('phone')->label('ტელეფონი'),
+                TextColumn::make('patientGroup.name')->label('ჯგუფი')->badge(),
+            ])->recordUrl(fn (Patient $record) => PatientResource::getUrl('view', ['record' => $record]))
+            ->defaultSort('created_at', 'desc');
+    }
+
 }

@@ -16,6 +16,11 @@ use Illuminate\Database\Eloquent\Builder;
 
 class ManagePatientTreatmentPlans extends ManageRelatedRecords
 {
+    public function mount(int|string $record): void
+    {
+        abort_unless(auth()->user()?->canManageClinicOperations(), 403);
+        parent::mount($record);
+    }
     use RedirectsToCanonicalPersonUrl;
 
     protected static string $resource = PatientResource::class;
@@ -28,6 +33,7 @@ class ManagePatientTreatmentPlans extends ManageRelatedRecords
 
     public function table(Table $table): Table
     {
+        abort_unless(auth()->user()?->canManageClinicOperations(), 403);
         return $table
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['doctor', 'options.items']))
             ->columns([

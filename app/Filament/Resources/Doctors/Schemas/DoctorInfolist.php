@@ -18,6 +18,7 @@ class DoctorInfolist
     public static function configure(Schema $schema): Schema
     {
         return $schema->components([
+            Section::make('მკურნალობის ისტორიის მართვის უფლება')->visible(fn()=>auth()->user()?->canManageOwnerModules())->schema([\Filament\Schemas\Components\Actions::make([\App\Filament\Support\ClinicalAccountAction::make()])]),
             Section::make('ექიმის ინფორმაცია')
                 ->compact()
                 ->schema([

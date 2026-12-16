@@ -32,6 +32,7 @@ class ViewPartnerPatient extends ViewRecord
 
     protected function getHeaderActions(): array
     {
+        if (auth()->user()?->isAssistant()) { return []; }
         return [
             Action::make('createVisit')
                 ->label('+ ახალი ვიზიტი')

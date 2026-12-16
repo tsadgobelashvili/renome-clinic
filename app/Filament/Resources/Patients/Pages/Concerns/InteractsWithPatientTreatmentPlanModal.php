@@ -13,6 +13,7 @@ trait InteractsWithPatientTreatmentPlanModal
 {
     public function editTreatmentPlanInModal(int $estimateId): void
     {
+        abort_unless(auth()->user()?->canManageClinicOperations(), 403);
         /** @var Patient $patient */
         $patient = $this->getRecord();
         $estimate = $patient->treatmentEstimates()
@@ -45,6 +46,7 @@ trait InteractsWithPatientTreatmentPlanModal
 
     public function cancelTreatmentPlanEditInModal(): void
     {
+        abort_unless(auth()->user()?->canManageClinicOperations(), 403);
         /** @var Patient $patient */
         $patient = $this->getRecord();
         $action = collect($this->getMountedActions())

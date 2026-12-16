@@ -45,14 +45,15 @@ function phaseTwoResourceAllowed(string $resource, string $role, bool $active): 
             'VisitResource', 'TreatmentCaseResource', 'TreatmentEstimateResource',
         ], true),
         User::ROLE_LAB_TECHNICIAN => $resource === LabCaseResource::class,
+        User::ROLE_ASSISTANT => in_array(class_basename($resource), ['PatientResource', 'PartnerPatientResource'], true),
         default => false,
     };
 }
 
 function phaseTwoPageAllowed(string $page, string $role, bool $active): bool
 {
-    return $active && ($role === User::ROLE_OWNER || ($role === User::ROLE_ADMINISTRATOR
-        && in_array($page, [Pages\Dashboard::class, Pages\Cashbox::class, Pages\DoctorCompensation::class], true)));
+    return $active && ($role === User::ROLE_OWNER
+        || ($role === User::ROLE_ADMINISTRATOR && in_array($page, [Pages\Dashboard::class, Pages\Cashbox::class, Pages\DoctorCompensation::class], true)));
 }
 
 test('all registered resources and pages enforce the role matrix without path middleware', function (string $role, bool $active) {
@@ -85,6 +86,7 @@ test('all registered resources and pages enforce the role matrix without path mi
     }
 })->with([
     [User::ROLE_OWNER, true], [User::ROLE_ADMINISTRATOR, true], [User::ROLE_LAB_TECHNICIAN, true],
+    [User::ROLE_ASSISTANT, true], [User::ROLE_ASSISTANT, false],
     ['unknown', true], [User::ROLE_OWNER, false], [User::ROLE_ADMINISTRATOR, false], [User::ROLE_LAB_TECHNICIAN, false],
 ]);
 

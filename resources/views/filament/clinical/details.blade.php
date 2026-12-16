@@ -1,0 +1,15 @@
+<div class="clinical-details" style="font-size:13px;line-height:1.45;min-width:0">
+    <style>.clinical-details-modal .fi-modal-footer-actions{width:100%;justify-content:flex-start;display:flex;gap:8px}.clinical-details-modal .fi-modal-footer-actions>:last-child{margin-inline-start:auto}</style>
+    <style>.clinical-details table{width:100%;border-collapse:collapse;font-size:12px;text-align:left}.clinical-details th,.clinical-details td{padding:6px 9px;border-bottom:1px solid #e2e8f0;vertical-align:top}.clinical-details th{background:#f1f5f9;font-weight:500}.dark .clinical-details th{background:#18252e}</style>
+    <div style="display:flex;gap:8px 22px;flex-wrap:wrap;margin-bottom:10px">
+        <strong>{{ $clinical['patient'] }}</strong><span>{{ __('clinical.doctor') }}: {{ $clinical['doctor'] ?? '—' }}</span>
+    </div>
+    @if(!empty($clinical['needs_confirmation']))<p role="status" style="margin-bottom:8px;color:#92400e">{{ __('clinical.confirm_inferred') }}</p>@endif
+    <div style="overflow:auto;border:1px solid #e2e8f0;border-radius:6px"><table data-clinical-details-table>
+        <thead><tr><th>{{ __('clinical.date') }}</th><th>{{ __('clinical.procedure') }}</th><th>{{ __('clinical.teeth_location') }}</th><th>{{ __('clinical.quantity') }}</th><th>{{ __('clinical.material_details') }}</th></tr></thead>
+        <tbody>@foreach($clinical['procedures'] as $row)<tr><td>{{ $row['date'] }}</td><td>{{ $row['procedure'] }}</td><td>{{ $row['location'] }}</td><td>{{ $row['quantity'] }}</td><td>@foreach($row['details'] as $detail)<div>{{ $detail }}</div>@endforeach</td></tr>@endforeach</tbody>
+    </table></div>
+    @foreach(['notes','recommendations'] as $field)
+        @if(filled($clinical[$field] ?? null))<p style="font-size:12px;margin-top:7px;white-space:pre-wrap"><span style="color:#64748b">{{ __('clinical.'.$field) }}:</span> {{ $clinical[$field] }}</p>@endif
+    @endforeach
+</div>

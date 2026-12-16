@@ -15,6 +15,8 @@ Route::get('/admin/{path?}', function (Request $request, ?string $path = null) {
 })->where('path', '.*');
 
 Route::middleware(['auth', AuthenticateSession::class])->group(function (): void {
+    Route::match(['get','post'], '/patients/{patient}/clinical-record/{entry}/pdf/{language}', \App\Http\Controllers\ClinicalRecordExportController::class)->name('patients.clinical-record.pdf');
+    Route::match(['get','post'], '/patients/{patient}/clinical-history/pdf', \App\Http\Controllers\ClinicalHistoryExportController::class)->name('patients.clinical-history.pdf');
     Route::get('/purchases/import-reports/{report}', RsImportReportController::class)
         ->name('purchases.import-report');
     Route::get('/patients/{patient}/history/pdf', [PatientHistoryExportController::class, 'pdf'])

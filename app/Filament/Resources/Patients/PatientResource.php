@@ -58,10 +58,12 @@ class PatientResource extends Resource
 
     public static function getRelations(): array
     {
+        if(auth()->user()?->isClinicalUser())return [\App\Filament\Resources\Patients\RelationManagers\ClinicalHistoryRelationManager::class];
         return [
             VisitsRelationManager::class,
             PaymentsRelationManager::class,
             LabCasesRelationManager::class,
+            \App\Filament\Resources\Patients\RelationManagers\ClinicalHistoryRelationManager::class,
         ];
     }
 
@@ -75,4 +77,5 @@ class PatientResource extends Resource
             'treatment-plans' => ManagePatientTreatmentPlans::route('/{record}/treatment-plans'),
         ];
     }
+    public static function shouldRegisterNavigation(): bool {return !auth()->user()?->isClinicalUser() && parent::shouldRegisterNavigation();}
 }

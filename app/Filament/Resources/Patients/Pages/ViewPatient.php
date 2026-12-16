@@ -42,6 +42,7 @@ class ViewPatient extends ViewRecord
     #[\Livewire\Attributes\On('refreshPatientProfile')]
     public function refreshPaymentSummary(): void
     {
+        abort_if(auth()->user()?->isClinicalUser(),403);
         abort_unless(PatientResource::canView($this->record), 403);
         $this->record->refresh();
     }
@@ -68,6 +69,7 @@ class ViewPatient extends ViewRecord
 
     public function content(Schema $schema): Schema
     {
+        if(auth()->user()?->isClinicalUser())return $schema->components([EmbeddedSchema::make('patientInformation'),$this->getRelationManagersContentComponent()]);
         return $schema->components([
             EmbeddedSchema::make('patientInformation'),
             EmbeddedSchema::make('patientSummary'),
@@ -84,6 +86,7 @@ class ViewPatient extends ViewRecord
 
     public function patientSummary(Schema $schema): Schema
     {
+        if (auth()->user()?->isAssistant() || auth()->user()?->isClinicalUser()) { return $schema->components([]); }
         return $schema->record($this->record)->columns(['default' => 1, 'lg' => 3])->components([
             PatientInfolist::financialSection()->columnSpan(['default' => 1, 'lg' => 2]),
             PatientInfolist::doctorsSection(),
@@ -92,6 +95,8 @@ class ViewPatient extends ViewRecord
 
     protected function getHeaderActions(): array
     {
+        if(auth()->user()?->isClinicalUser())return [\App\Filament\Support\ClinicalHistoryExportAction::make(fn()=>$this->record)];
+        if (auth()->user()?->isAssistant()) { return []; }
         return [
             Action::make('createVisit')->label('+ ახალი ვიზიტი')
                 ->url(fn (): string => VisitResource::getUrl('create', ['patient_id' => $this->record->getKey()])),
@@ -108,20 +113,7 @@ class ViewPatient extends ViewRecord
                 : $this->paymentAction(),
             ViewTreatmentPlansAction::make($this->record),
             MergePatientAction::make($this->record),
-            ActionGroup::make([
-                Action::make('historyPdf')
-                    ->label('PDF')
-                    ->icon(Heroicon::OutlinedDocumentArrowDown)
-                    ->url(fn (): string => route('patients.history.pdf', $this->record)),
-                Action::make('historyWord')
-                    ->label('Word')
-                    ->icon(Heroicon::OutlinedDocumentText)
-                    ->url(fn (): string => route('patients.history.word', $this->record)),
-            ])
-                ->label('ისტორიის ექსპორტი')
-                ->icon(Heroicon::OutlinedArrowDownTray)
-                ->button()
-                ->color('gray'),
+            \App\Filament\Support\ClinicalHistoryExportAction::make(fn()=>$this->record),
             EditAction::make(),
         ];
     }

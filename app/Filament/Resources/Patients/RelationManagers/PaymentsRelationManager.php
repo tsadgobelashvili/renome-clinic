@@ -25,12 +25,12 @@ class PaymentsRelationManager extends RelationManager
 
     public static function canViewForRecord(Model $ownerRecord, string $pageClass): bool
     {
-        return PatientResource::canView($ownerRecord);
+        return auth()->user()?->canManageClinicOperations() ?? false;
     }
 
     public function table(Table $table): Table
     {
-        abort_unless(PatientResource::canView($this->getOwnerRecord()), 403);
+        abort_unless(auth()->user()?->canManageClinicOperations(), 403);
 
         return $table->relationship(null)
             ->query(fn () => PatientPaymentHistory::query($this->getOwnerRecord()))

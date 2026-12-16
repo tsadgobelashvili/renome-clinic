@@ -12,6 +12,7 @@ class PanelPageAccess
     public static function allows(User $user, string $page): bool
     {
         return match ($page) {
+            Pages\ClinicalHistory::class => ClinicalFeatureAccess::allows($user) && $user->canViewClinicalHistory(),
             Pages\Dashboard::class,
             Pages\Cashbox::class,
             Pages\DoctorCompensation::class => $user->canManageClinicOperations(),
@@ -28,7 +29,7 @@ class PanelPageAccess
             Pages\LabSalaries::class,
             Pages\TechnicianSalaries::class,
             Pages\ProfitLoss::class => $user->canManageOwnerModules(),
-            EditProfile::class => $user->canManageClinicOperations() || $user->canAccessLab(),
+            EditProfile::class => $user->canViewClinicalHistory() || $user->canAccessLab(),
             default => false,
         };
     }

@@ -18,6 +18,7 @@ class PatientInfolist
 {
     public static function configure(Schema $schema): Schema
     {
+        if (auth()->user()?->isAssistant()) { return $schema->components([self::informationSection()]); }
         return $schema->components([
             self::informationSection(),
             self::doctorsSection(),
@@ -27,6 +28,10 @@ class PatientInfolist
 
     public static function informationSection(): Section
     {
+        if(auth()->user()?->isClinicalUser())return Section::make('პაციენტის ინფორმაცია')->compact()->columns(3)->schema([
+            TextEntry::make('full_name')->label('პაციენტი'),TextEntry::make('birth_date')->label('დაბადების თარიღი')->date('d.m.Y')->placeholder('—'),TextEntry::make('formatted_patient_number')->label('ისტორიის ნომერი'),
+            TextEntry::make('treating_doctors')->label('ექიმები')->state(fn(Patient $record)=>$record->doctors()->get(['doctors.id','first_name','last_name'])->pluck('full_name')->merge(app(\App\Services\ClinicalHistoryReader::class)->query($record->id)->get()->pluck('doctor.full_name'))->filter()->unique()->join(', '))->placeholder('—')->columnSpanFull(),
+        ]);
         return Section::make('პაციენტის ინფორმაცია')
             ->schema([
                 TextEntry::make('full_name')->label(__('patient-profile.patient')),
@@ -35,7 +40,7 @@ class PatientInfolist
                 TextEntry::make('personal_id')->label('პირადი ნომერი')->placeholder('—'),
                 TextEntry::make('birth_date')->label('დაბადების თარიღი')->date('d.m.Y')->placeholder('—'),
                 TextEntry::make('notes')->label('შენიშვნა')
-                    ->visible(fn (Patient $record): bool => filled($record->notes))->columnSpanFull(),
+                    ->visible(fn (Patient $record): bool => ! auth()->user()?->isAssistant() && filled($record->notes))->columnSpanFull(),
             ])
             ->columns(['default' => 1, 'md' => 3])
             ->extraAttributes(['class' => 'renome-patient-information'])
@@ -75,6 +80,7 @@ class PatientInfolist
                                 ->searchable()->native(false)->required(),
                         ])
                         ->action(function (array $data, Patient $record): void {
+                            \Illuminate\Support\Facades\Gate::authorize('update', $record);
                             $doctor = Doctor::query()->findOrFail($data['doctor_id']);
                             DB::table('patient_doctor')->insertOrIgnore([
                                 'patient_id' => $record->getKey(), 'doctor_id' => $doctor->getKey(),

@@ -26,6 +26,7 @@ class ListPatients extends ListRecords
 
     public function toggleDebtFilter(): void
     {
+        abort_unless(auth()->user()?->canManageClinicOperations(), 403);
         $current = data_get($this->tableFilters, 'financial_status.value');
         data_set($this->tableFilters, 'financial_status.value', $current === 'debt' ? null : 'debt');
         $this->updatedTableFilters();

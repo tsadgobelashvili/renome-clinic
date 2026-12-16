@@ -1,4 +1,7 @@
 <x-filament-panels::page>
+    @if(auth()->user()?->canManageOwnerModules() && app(\App\Services\ClinicalAccountManager::class)->eligible($record))
+    <x-filament::section heading="მკურნალობის ისტორიის მართვის უფლება">{{ $this->clinicalAccountAction }}</x-filament::section>
+    @endif
     <x-filament::section>
         <x-slot name="heading">{{ $record->full_name }}</x-slot>
         <div class="flex flex-wrap gap-x-6 gap-y-2 text-sm text-gray-500">

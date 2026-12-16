@@ -40,6 +40,20 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Password::defaults(fn () => Password::min(15)->uncompromised());
+        Gate::before(function (User $user, string $ability, array $arguments) {
+            $target = $arguments[0] ?? null;
+            $class = is_object($target) ? $target::class : $target;
+            if($user->isClinicalUser()){
+                if(!$user->hasClinicalAccess())return false;
+                if($ability==='access-panel-page')return in_array($target,[\App\Filament\Pages\ClinicalHistory::class,\Filament\Auth\Pages\EditProfile::class],true);
+                if(!in_array($class,[\App\Models\Patient::class,\App\Models\ClinicalRecord::class],true))return false;
+                if($class===\App\Models\Patient::class && !in_array($ability,['viewAny','view','exportClinicalHistory'],true))return false;
+            }
+            if ($ability === 'exportClinicalHistory' || in_array($class, [\App\Models\ClinicalRecord::class, \App\Models\ClinicalOption::class], true)) {
+                return \App\Support\ClinicalFeatureAccess::allows($user) ? null : false;
+            }
+            return null;
+        });
         Gate::define('access-panel-page', fn (User $user, string $page): bool => PanelPageAccess::allows($user, $page));
 
         if (PHP_OS_FAMILY === 'Windows' && $this->app->runningInConsole()) {

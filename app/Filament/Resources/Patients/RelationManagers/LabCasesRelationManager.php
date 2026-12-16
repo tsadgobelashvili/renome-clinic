@@ -17,7 +17,7 @@ class LabCasesRelationManager extends RelationManager
         return __('patient-profile.laboratory');
     }
     public static function canViewForRecord($ownerRecord, string $pageClass): bool { return auth()->user()?->isOwner() ?? false; }
-    public function table(Table $table): Table { return $table->modifyQueryUsing(fn (Builder $query): Builder => $query->with([
+    public function table(Table $table): Table { abort_unless(auth()->user()?->canManageOwnerModules(), 403); return $table->modifyQueryUsing(fn (Builder $query): Builder => $query->with([
         'doctor', 'assistantEmployee', 'workItems.technician', 'mainWorks.technicianEmployee',
         'additionalWorks.technicianEmployee', 'modeler', 'miller',
     ]))->columns([
