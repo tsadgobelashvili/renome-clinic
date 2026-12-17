@@ -23,7 +23,7 @@ class DirectExpensesTable
 
     public static function configure(Table $table): Table
     {
-        return $table
+        return $table->description(fn ($livewire) => \App\Support\AllTimeSearch::indicator($livewire))
             ->header(view('filament.resources.direct-expenses.table-toolbar', [
                 'doctors' => Doctor::query()->orderBy('first_name')->orderBy('last_name')->get(['id', 'first_name', 'last_name']),
             ]))
@@ -83,9 +83,9 @@ class DirectExpensesTable
                         ->default(fn (): string => today()->subDays(13)->toDateString())->displayFormat('d.m.Y'),
                     DatePicker::make('until')->label('თარიღამდე')
                         ->default(fn (): string => today()->toDateString())->displayFormat('d.m.Y'),
-                ])->columns(2)->query(fn (Builder $query, array $data): Builder => $query
-                    ->when($data['from'] ?? null, fn (Builder $query, string $date): Builder => $query->whereDate('visit_date', '>=', $date))
-                    ->when($data['until'] ?? null, fn (Builder $query, string $date): Builder => $query->whereDate('visit_date', '<=', $date))),
+                ])->columns(2)->query(fn (Builder $query, array $data, $livewire): Builder => $query
+                    ->when(\App\Support\AllTimeSearch::date($data, 'from', $livewire), fn (Builder $query, string $date): Builder => $query->whereDate('visit_date', '>=', $date))
+                    ->when(\App\Support\AllTimeSearch::date($data, 'until', $livewire), fn (Builder $query, string $date): Builder => $query->whereDate('visit_date', '<=', $date))),
                 SelectFilter::make('doctor_id')->label('ექიმი')->placeholder('ყველა ექიმი')
                     ->options(fn (): array => Doctor::query()->orderBy('first_name')->orderBy('last_name')->get()
                         ->mapWithKeys(fn (Doctor $doctor): array => [$doctor->getKey() => $doctor->full_name])->all())

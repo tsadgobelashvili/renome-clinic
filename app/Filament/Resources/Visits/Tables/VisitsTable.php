@@ -40,7 +40,7 @@ class VisitsTable
             ] + $datePresets;
         }
 
-        return $table
+        return $table->description(fn ($livewire) => \App\Support\AllTimeSearch::indicator($livewire))
             ->splitSearchTerms(fn ($livewire): bool => ! preg_match('/^\s*[0-9][0-9\s-]*\s*$/u', $livewire->getTableSearch() ?? ''))
             ->header(fn () => view('filament.resources.visits.table-toolbar', [
                 'createUrl' => $createUrl ?? VisitResource::getUrl('create'),
@@ -146,7 +146,7 @@ class VisitsTable
                         ->label(__('visits.direction'))
                         ->placeholder(__('visits.all'))
                         ->options(fn (): array => TreatmentCase::CATEGORIES)
-                        ->query(fn (Builder $query, array $data): Builder => $query->when(
+                        ->query(fn (Builder $query, array $data, $livewire): Builder => $query->when(
                             filled($data['value'] ?? null),
                             fn (Builder $query): Builder => $query->whereHas(
                                 'doctor',
@@ -162,7 +162,7 @@ class VisitsTable
                         ->orderBy('name')
                         ->pluck('name', 'id')
                         ->all())
-                    ->query(fn (Builder $query, array $data): Builder => $query->when(
+                    ->query(fn (Builder $query, array $data, $livewire): Builder => $query->when(
                         filled($data['value'] ?? null),
                         fn (Builder $query): Builder => $query->whereHas(
                             'patient',
@@ -194,9 +194,9 @@ class VisitsTable
                             ->default(fn (): string => today()->toDateString())
                             ->displayFormat('d.m.Y'),
                     ])
-                    ->query(fn (Builder $query, array $data): Builder => $query
+                    ->query(fn (Builder $query, array $data, $livewire): Builder => $query
                         ->when(
-                            $data['from'] ?? null,
+                            \App\Support\AllTimeSearch::date($data, 'from', $livewire),
                             fn (Builder $query, $date): Builder => $query->where(
                                 'visit_date',
                                 '>=',
@@ -204,7 +204,7 @@ class VisitsTable
                             ),
                         )
                         ->when(
-                            $data['until'] ?? null,
+                            \App\Support\AllTimeSearch::date($data, 'until', $livewire),
                             fn (Builder $query, $date): Builder => $query->where(
                                 'visit_date',
                                 '<',

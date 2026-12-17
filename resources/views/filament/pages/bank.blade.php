@@ -72,6 +72,7 @@
                 </select></label>
             @endforeach
             <label class="renome-visits-toolbar__search"><span class="fi-sr-only">{{ __('bank.search') }}</span><input type="search" wire:model.live.debounce.400ms="search" maxlength="255" placeholder="{{ __('bank.search') }}"></label>
+            @if(trim($search) !== '')<small role="status">{{ __('search.all_dates') }}</small>@endif
             <x-filament::button size="xs" :color="$uncategorizedExpenses ? 'primary' : 'gray'" wire:click="$toggle('uncategorizedExpenses')" :aria-pressed="$uncategorizedExpenses ? 'true' : 'false'">
                 {{ __('bank.uncategorized_expenses') }}
             </x-filament::button>

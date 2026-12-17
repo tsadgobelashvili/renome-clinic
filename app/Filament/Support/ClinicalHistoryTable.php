@@ -24,7 +24,7 @@ final class ClinicalHistoryTable
     public static function configure(Table $table, ?Patient $patient = null, ?string $tooth = null): Table
     {
         Gate::authorize('viewAny', ClinicalRecord::class);
-        return $table->query(fn () => app(ClinicalHistoryReader::class)->query($patient?->id))
+        return $table->description(fn ($livewire) => \App\Support\AllTimeSearch::indicator($livewire))->query(fn () => app(ClinicalHistoryReader::class)->query($patient?->id))
             ->extraAttributes(['class'=>$patient ? 'clinical-patient-history' : ''])
             ->columns([
                 TextColumn::make('treatment_date')->label(__('clinical.date'))->date('d.m.Y')->sortable(),
@@ -37,12 +37,12 @@ final class ClinicalHistoryTable
             ])->filters([
                 Filter::make('dates')->schema([DatePicker::make('from')->label(__('clinical.from'))->displayFormat('d.m.Y'),
                     DatePicker::make('until')->label(__('clinical.until'))->displayFormat('d.m.Y')])
-                    ->query(fn ($query, array $data) => $query->when($data['from'] ?? null, fn ($q, $date) => $q->where('treatment_date', '>=', $date))
-                        ->when($data['until'] ?? null, fn ($q, $date) => $q->where('treatment_date', '<=', $date))),
+                    ->query(fn ($query, array $data, $livewire) => $query->when(\App\Support\AllTimeSearch::date($data, 'from', $livewire), fn ($q, $date) => $q->where('treatment_date', '>=', $date))
+                        ->when(\App\Support\AllTimeSearch::date($data, 'until', $livewire), fn ($q, $date) => $q->where('treatment_date', '<=', $date))),
                 SelectFilter::make('doctor_id')->label(__('clinical.doctor'))->searchable()
                     ->options(fn () => Doctor::orderBy('first_name')->get(['id', 'first_name', 'last_name'])->mapWithKeys(fn ($d) => [$d->id => $d->full_name])->all()),
                 SelectFilter::make('direction')->label(__('clinical.direction'))->options(ClinicalCatalog::directions())
-                    ->query(fn ($query, array $data) => $query->when($data['value'] ?? null, fn ($q, $direction) => $q->where(fn ($q) => $q
+                    ->query(fn ($query, array $data, $livewire) => $query->when($data['value'] ?? null, fn ($q, $direction) => $q->where(fn ($q) => $q
                         ->where(fn ($v) => $v->where('source', 'visit')->where('direction', $direction))
                         ->orWhere(fn ($c) => $c->where('source', 'clinical')->whereExists(fn ($p) => $p->selectRaw('1')->from('clinical_procedures as cp')
                             ->join('clinical_records as c', 'c.id', '=', 'cp.clinical_record_id')
@@ -50,7 +50,7 @@ final class ClinicalHistoryTable
                             ->whereRaw(app(ClinicalHistoryReader::class)->procedureDateExpression().' = SUBSTR(CAST(clinical_history.treatment_date AS VARCHAR),1,10)')))))),
                 SelectFilter::make('patient_group')->label(__('clinical.group'))->placeholder(__('clinical.all'))->visible($patient === null)
                     ->options(['clinic' => __('clinical.clinic'), 'israel-partner' => __('clinical.israeli')])
-                    ->query(fn ($query, array $data) => $query->when($data['value'] ?? null, fn ($q, $slug) => $q->whereHas('patient.patientGroup', fn ($g) => $g->where('slug', $slug)))),
+                    ->query(fn ($query, array $data, $livewire) => $query->when($data['value'] ?? null, fn ($q, $slug) => $q->whereHas('patient.patientGroup', fn ($g) => $g->where('slug', $slug)))),
                 SelectFilter::make('created_by')->label(__('clinical.author'))->searchable()->options(fn () => User::whereIn('role', [User::ROLE_OWNER, User::ROLE_ASSISTANT,User::ROLE_CLINICAL])->orderBy('name')->pluck('name', 'id')->all()),
             ])->headerActions([
                 ClinicalHistoryExportAction::make($patient),

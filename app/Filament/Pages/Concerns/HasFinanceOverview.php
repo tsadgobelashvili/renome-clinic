@@ -168,6 +168,8 @@ trait HasFinanceOverview
         if ($this->overviewCard === 'cash') {
             $liquidity['cash'] = $outflows->equation($liquidity['cash'], in_array($this->businessSource, ['clinic', 'israeli'], true) ? $this->businessSource : 'all');
         }
+        $recordFrom = trim($this->overviewSearch) !== '' ? null : $this->dateFrom;
+        $recordUntil = trim($this->overviewSearch) !== '' ? null : $this->dateUntil;
         if (! $validator->fails()) {
             $query = null;
             if (in_array($this->overviewCard, ['revenue', 'expenses'], true)) {
@@ -186,8 +188,8 @@ trait HasFinanceOverview
                 }
             } elseif ($this->overviewCard === 'cash_outflow') {
                 $outflowGroups = $outflows->independentGroups($this->dateFrom, $this->dateUntil, $this->businessSource, $this->overviewCurrency);
-                $exchangeOperations = $outflows->exchanges($this->dateFrom, $this->dateUntil, $this->businessSource, $this->overviewCurrency)
-                    ->when($this->overviewSearch !== '', fn ($q) => $q->where(function ($q): void {
+                $exchangeOperations = $outflows->exchanges($recordFrom, $recordUntil, $this->businessSource, $this->overviewCurrency)
+                    ->when(trim($this->overviewSearch) !== '', fn ($q) => $q->where(function ($q): void {
                         $search = '%'.mb_strtolower($this->overviewSearch).'%';
                         $q->whereRaw('LOWER(notes) LIKE ?', [$search])->orWhereRaw('LOWER(recipient) LIKE ?', [$search]);
                     }))
@@ -206,6 +208,8 @@ trait HasFinanceOverview
             } elseif ($this->overviewCard === 'cash') {
                 $query = $outflows->movements($this->dateFrom, $this->dateUntil, $this->businessSource, $this->cashDirection);
             }
+            // Only row queries use the search range; all summaries above retain the calendar range.
+            $query = $this->overviewRecordQuery($recordFrom, $recordUntil);
             if ($query) {
                 $query = app(EntryDetails::class)->query($query, rsClassification: $this->overviewCard === 'expenses' && $this->expenseGrouping === 'direction', searchable: $this->overviewCard === 'cash' && trim($this->overviewSearch) !== '')
                     ->when(trim($this->overviewSearch) !== '', function ($q) {
@@ -224,7 +228,13 @@ trait HasFinanceOverview
                         ->orWhereRaw('LOWER(detail_subcategory) LIKE ?', ['%'.mb_strtolower($this->overviewClassification).'%'])));
                 $query->when($this->overviewCurrency !== '', fn ($q) => $q->where('currency', $this->overviewCurrency));
                 if ($this->overviewCard === 'cash') {
-                    $cashMovementTotals = (clone $query)->selectRaw("currency, COUNT(*) AS row_count,
+                    $periodQuery = app(EntryDetails::class)->query($this->overviewRecordQuery($this->dateFrom, $this->dateUntil))
+                        ->when($this->overviewType !== '', fn ($q) => $q->where('detail_type', $this->overviewType))
+                        ->when($this->overviewClassification !== '', fn ($q) => $q->where(fn ($q) => $q
+                            ->whereRaw('LOWER(detail_category) LIKE ?', ['%'.mb_strtolower($this->overviewClassification).'%'])
+                            ->orWhereRaw('LOWER(detail_subcategory) LIKE ?', ['%'.mb_strtolower($this->overviewClassification).'%'])))
+                        ->when($this->overviewCurrency !== '', fn ($q) => $q->where('currency', $this->overviewCurrency));
+                    $cashMovementTotals = $periodQuery->selectRaw("currency, COUNT(*) AS row_count,
                         SUM(CASE WHEN metric = 'inflow' THEN amount ELSE 0 END) AS inflow,
                         SUM(CASE WHEN metric = 'outflow' THEN amount ELSE 0 END) AS outflow")
                         ->groupBy('currency')->orderBy('currency')->get();
@@ -249,4 +259,26 @@ trait HasFinanceOverview
             'outflowGroups' => $outflowGroups, 'cashMovementTotals' => $cashMovementTotals, 'exchangeOperations' => $exchangeOperations,
             'dateError' => $validator->fails() ? $validator->errors()->first() : null];
     }
+    /** Search results only. Report figures and eligibility never call this method. */
+    private function overviewRecordQuery(?string $from, ?string $until)
+    {
+        $ledger = app(AccountingLedger::class);
+        $outflows = app(CashOutflowReport::class);
+        $searching = trim($this->overviewSearch) !== '';
+        return match ($this->overviewCard) {
+            'revenue' => $ledger->pnl($from, $until, $this->moneySource, $this->businessSource)->where('metric', 'revenue'),
+            'expenses' => ($searching || ($this->overviewCategory !== '' && $this->overviewSubcategory !== ''))
+                ? $ledger->dimensionEntries($from, $until, $this->moneySource, $this->overviewCurrency,
+                    $this->businessSource, $this->expenseGrouping, $this->expenseDirectionFilter, $this->expenseTypeFilter)
+                    ->when($this->overviewCategory !== '', fn ($q) => $q->where('dimension_group', $this->overviewCategory))
+                    ->when($this->overviewSubcategory !== '', fn ($q) => $q->where('dimension_subgroup', $this->overviewSubcategory)) : null,
+            'cash_outflow' => ($searching || $this->overviewCategory !== '')
+                ? $outflows->independentEntries($from, $until, $this->businessSource)
+                    ->when($this->overviewCategory !== '', fn ($q) => $q->where('group_key', $this->overviewCategory)) : null,
+            'card' => $ledger->cardAmounts($from, $until, $this->businessSource),
+            'cash' => $outflows->movements($from, $until, $this->businessSource, $this->cashDirection),
+            default => null,
+        };
+    }
+
 }

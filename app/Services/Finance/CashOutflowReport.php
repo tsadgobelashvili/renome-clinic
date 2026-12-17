@@ -12,13 +12,13 @@ use Illuminate\Support\Facades\DB;
 class CashOutflowReport
 {
     /** Detail listing only; never used to calculate balances or P&L. */
-    public function movements(string $from, string $until, string $source = 'all', string $direction = 'all'): Builder
+    public function movements(?string $from, ?string $until, string $source = 'all', string $direction = 'all'): Builder
     {
         validator(compact('from', 'until', 'source', 'direction'), [
-            'from' => 'required|date_format:Y-m-d', 'until' => 'required|date_format:Y-m-d|after_or_equal:from',
+            'from' => 'nullable|date_format:Y-m-d', 'until' => 'nullable|date_format:Y-m-d|after_or_equal:from',
             'source' => 'in:all,clinic,israeli', 'direction' => 'in:all,inflow,outflow',
         ])->validate();
-        $before = CarbonImmutable::parse($until)->addDay()->toDateString();
+        $before = $until ? CarbonImmutable::parse($until)->addDay()->toDateString() : null;
         $internal = "(c.type = 'irrigator_withdrawal' OR c.cash_transfer_id IS NOT NULL OR (c.type = 'cash_withdrawal' AND c.description = ?))";
         $cashier = DB::table('cashbox_transactions as c')
             ->leftJoin('finance_transactions as f', 'f.id', '=', 'c.finance_transaction_id')
@@ -26,7 +26,7 @@ class CashOutflowReport
             ->whereIn('c.type', ['patient_payment', 'product_sale', 'other_income', 'expense', 'cash_withdrawal', 'cash_transfer_in', 'cash_transfer_out', 'irrigator_withdrawal'])
             // A linked transfer has two cashbox legs but moves no money out of combined cash.
             ->where(fn ($q) => $q->whereNull('c.cash_transfer_id')->orWhere('c.type', 'cash_transfer_out'))
-            ->where('c.transaction_date', '>=', $from)->where('c.transaction_date', '<', $before)
+            ->when($from, fn ($q) => $q->where('c.transaction_date', '>=', $from))->when($before, fn ($q) => $q->where('c.transaction_date', '<', $before))
             ->selectRaw("'cashbox:' || CAST(c.id AS VARCHAR) AS entry_key, c.transaction_date AS entry_date, 'clinic' AS business_source,
                 CASE WHEN c.employee_advance_id IS NOT NULL THEN 'employee_advance'
                     WHEN f.category IN ('salary','lab_salary') THEN 'salary_cash' ELSE c.type END AS origin,
@@ -47,7 +47,7 @@ class CashOutflowReport
             ->where(fn ($q) => $q->whereNotNull('f.clinic_cash_gel')->orWhereNotExists(fn ($q) => $q->selectRaw('1')
                 ->from('partner_finance_transactions as p')->whereColumn('p.finance_transaction_id', 'f.id')
                 ->where(fn ($q) => $q->where('p.from_account', 'cash')->orWhere('p.to_account', 'cash'))))
-            ->where('f.transaction_date', '>=', $from)->where('f.transaction_date', '<', $before)
+            ->when($from, fn ($q) => $q->where('f.transaction_date', '>=', $from))->when($before, fn ($q) => $q->where('f.transaction_date', '<', $before))
             ->selectRaw("'finance-cash:' || CAST(f.id AS VARCHAR) AS entry_key, f.transaction_date AS entry_date,
                 CASE WHEN f.cash_source IN ('current_cashier','withdrawn_cash') THEN 'clinic' WHEN f.cash_source = 'israeli' THEN 'israeli' ELSE NULL END AS business_source,
                 CASE WHEN f.category IN ('salary','lab_salary') THEN 'salary_cash' WHEN f.type = 'expense' THEN 'expense' ELSE 'other_income' END AS origin,
@@ -59,7 +59,7 @@ class CashOutflowReport
         // split mirror (or a legacy payment/currency mirror) when one is present.
         $historical = DB::table('payment_splits as ps')->join('payments as p', 'p.id', '=', 'ps.payment_id')
             ->where('p.is_historical', true)->whereNull('p.deleted_at')->where('ps.payment_method', 'cash')
-            ->where('p.payment_date', '>=', $from)->where('p.payment_date', '<', $before)
+            ->when($from, fn ($q) => $q->where('p.payment_date', '>=', $from))->when($before, fn ($q) => $q->where('p.payment_date', '<', $before))
             ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('cashbox_transactions as c')
                 ->where('c.payment_method', 'cash')->where(fn ($q) => $q->whereColumn('c.payment_split_id', 'ps.id')
                 ->orWhere(fn ($q) => $q->whereNull('c.payment_split_id')->whereColumn('c.payment_id', 'p.id')->whereColumn('c.currency', 'ps.currency'))))
@@ -80,7 +80,7 @@ class CashOutflowReport
             $cashier->unionAll($partner);
         }
         $receipts = DB::table('partner_patient_payments')->whereNull('deleted_at')->where('payment_method', 'cash')
-            ->where('paid_at', '>=', $from)->where('paid_at', '<', $before)
+            ->when($from, fn ($q) => $q->where('paid_at', '>=', $from))->when($before, fn ($q) => $q->where('paid_at', '<', $before))
             ->selectRaw("'partner-payment:' || CAST(id AS VARCHAR) AS entry_key, paid_at AS entry_date, 'israeli' AS business_source,
                 'partner_payment' AS origin, notes AS description, amount, currency, 'other' AS group_key, 0 AS is_transfer,
                 'inflow' AS metric, 'accumulated_cash' AS cash_source");
@@ -185,16 +185,16 @@ class CashOutflowReport
     }
 
     /** One row per cash-related exchange; never pair separate rows by coincidence. */
-    public function exchanges(string $from, string $until, string $source = 'all', string $currency = ''): Builder
+    public function exchanges(?string $from, ?string $until, string $source = 'all', string $currency = ''): Builder
     {
         validator(compact('from', 'until', 'source', 'currency'), [
-            'from' => 'required|date_format:Y-m-d', 'until' => 'required|date_format:Y-m-d|after_or_equal:from',
+            'from' => 'nullable|date_format:Y-m-d', 'until' => 'nullable|date_format:Y-m-d|after_or_equal:from',
             'source' => 'in:all,clinic,israeli', 'currency' => 'nullable|regex:/^[A-Z]{3}$/',
         ])->validate();
 
         return DB::table('partner_finance_transactions')->where('type', 'currency_exchange')
             ->where(fn ($q) => $q->where('from_account', 'cash')->orWhere('to_account', 'cash'))
-            ->where('transacted_at', '>=', $from)->where('transacted_at', '<', CarbonImmutable::parse($until)->addDay()->toDateString())
+            ->when($from, fn ($q) => $q->where('transacted_at', '>=', $from))->when($until, fn ($q) => $q->where('transacted_at', '<', CarbonImmutable::parse($until)->addDay()->toDateString()))
             ->when($source !== 'all', fn ($q) => $q->where('source', $source))
             ->when($currency !== '', fn ($q) => $q->where(fn ($q) => $q->where('from_currency', $currency)->orWhere('to_currency', $currency)))
             ->select('id', 'transacted_at', 'source', 'from_account', 'to_account', 'from_currency', 'from_amount', 'to_currency', 'to_amount', 'exchange_rate', 'notes')

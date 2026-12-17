@@ -129,6 +129,7 @@
             <label class="space-y-1 text-xs text-gray-500 dark:text-gray-400"><span>{{ $historyMode === 'cash_flow' ? 'მოძრაობის ტიპი' : 'კატეგორია' }}</span><select wire:model.live="category" class="fi-select-input w-full rounded-lg"><option value="">{{ $historyMode === 'cash_flow' ? 'ყველა მოძრაობა' : 'ყველა კატეგორია' }}</option>@foreach($categoryOptions as $value => $label)<option value="{{ $value }}">{{ $label }}</option>@endforeach</select></label>
             <label class="space-y-1 text-xs text-gray-500 dark:text-gray-400"><span>მეთოდი</span><select wire:model.live="paymentMethod" class="fi-select-input w-full rounded-lg"><option value="">ყველა მეთოდი</option>@foreach($methodOptions as $value => $label)<option value="{{ $value }}">{{ $label }}</option>@endforeach</select></label>
             <label class="space-y-1 text-xs text-gray-500 dark:text-gray-400"><span>ძიება</span><input type="search" wire:model.live.debounce.300ms="search" placeholder="პაციენტი ან აღწერა" class="fi-input w-full rounded-lg"></label>
+            @include('filament.components.all-time-finance-search', ['term' => $search])
         </div>
         <div class="mt-2 flex justify-end"><button type="button" wire:click="resetFilters" class="text-xs font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200">გასუფთავება</button></div>
     </div>
@@ -183,4 +184,5 @@
         </div>
     @endif
     @endif
+@if(isset($historyPagination) && $historyPagination)<div class="mt-4">{{ $historyPagination->links() }}</div>@endif
 </x-filament-panels::page>

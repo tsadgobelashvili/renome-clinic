@@ -18,7 +18,7 @@ class PurchasesTable
 {
     public static function configure(Table $table): Table
     {
-        return $table->striped()->extraAttributes(['class' => 'renome-rs-documents'])->columns([
+        return $table->description(fn ($livewire) => \App\Support\AllTimeSearch::indicator($livewire))->striped()->extraAttributes(['class' => 'renome-rs-documents'])->columns([
             TextColumn::make('purchase_date')->label('თარიღი')->date('d.m.Y')->sortable()->width('7rem'),
             TextColumn::make('supplier.name')->label('მომწოდებელი')->searchable()->sortable()->limit(35)->tooltip(fn (Purchase $record) => $record->supplier?->name),
             TextColumn::make('items_count')->label('რაოდ.')->alignEnd()->width('4rem'),
@@ -37,9 +37,9 @@ class PurchasesTable
         ])->filters([
             Filter::make('date')->schema([
                 DatePicker::make('from')->label('დან'), DatePicker::make('until')->label('მდე'),
-            ])->query(fn ($query, array $data) => $query
-                ->when($data['from'] ?? null, fn ($q, $date) => $q->whereDate('purchase_date', '>=', $date))
-                ->when($data['until'] ?? null, fn ($q, $date) => $q->whereDate('purchase_date', '<=', $date))),
+            ])->query(fn ($query, array $data, $livewire) => $query
+                ->when(\App\Support\AllTimeSearch::date($data, 'from', $livewire), fn ($q, $date) => $q->whereDate('purchase_date', '>=', $date))
+                ->when(\App\Support\AllTimeSearch::date($data, 'until', $livewire), fn ($q, $date) => $q->whereDate('purchase_date', '<=', $date))),
             SelectFilter::make('supplier_id')->label('მომწოდებელი')->relationship('supplier', 'name')->searchable()->preload(),
         ])->recordActions([
             LinkPurchaseToAdvance::make()->iconButton()->tooltip('ავანსთან მიბმა'),

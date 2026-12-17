@@ -46,7 +46,7 @@ class ExternalLabOrders extends Page implements HasTable
 
     public function table(Table $table): Table
     {
-        return $table->query(LabCase::query()->where('source', 'external')
+        return $table->description(fn ($livewire) => \App\Support\AllTimeSearch::indicator($livewire))->query(LabCase::query()->where('source', 'external')
             ->with(['mainWorks.technicianEmployee', 'additionalWorks.technicianEmployee', 'externalBillingDoctor', 'mainWorks.externalCharge.deductions']))
             ->header(view('filament.pages.external-lab-orders-toolbar'))
             ->columns([
@@ -83,9 +83,9 @@ class ExternalLabOrders extends Page implements HasTable
                         ->orderBy('first_name')->get(['id', 'first_name', 'last_name'])->mapWithKeys(fn ($employee) => [$employee->id => $employee->full_name])->all()),
                     Select::make('material')->hiddenLabel()->label(__('lab.material'))->placeholder(__('lab.all_materials'))->options(LabCase::MATERIALS),
                 ])->columns(['default' => 1, 'sm' => 2, 'md' => 3, 'xl' => 7])->columnSpanFull()
-                    ->query(fn ($query, array $data) => $query
-                        ->when($data['from'] ?? null, fn ($q, $date) => $q->whereDate('case_date', '>=', $date))
-                        ->when($data['until'] ?? null, fn ($q, $date) => $q->whereDate('case_date', '<=', $date))
+                    ->query(fn ($query, array $data, $livewire) => $query
+                        ->when(\App\Support\AllTimeSearch::date($data, 'from', $livewire), fn ($q, $date) => $q->whereDate('case_date', '>=', $date))
+                        ->when(\App\Support\AllTimeSearch::date($data, 'until', $livewire), fn ($q, $date) => $q->whereDate('case_date', '<=', $date))
                         ->when($data['clinic'] ?? null, fn ($q, $clinic) => $q->where('external_clinic_name', $clinic))
                         ->when(filled($data['doctor'] ?? null), fn ($q) => $q->whereRaw('LOWER(external_doctor_name) LIKE ?', ['%'.mb_strtolower(trim($data['doctor'])).'%']))
                         ->when(filled($data['patient'] ?? null), fn ($q) => $q->whereRaw('LOWER(external_patient_name) LIKE ?', ['%'.mb_strtolower(trim($data['patient'])).'%']))

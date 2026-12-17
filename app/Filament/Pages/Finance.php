@@ -127,8 +127,14 @@ class Finance extends Page
         }
     }
 
+    public function updated($property): void
+    {
+        if (in_array($property, ['search', 'type', 'category', 'paymentMethod', 'currency', 'cashFlowCurrency', 'source', 'historyMode'], true)) $this->resetPage('historyPage');
+    }
+
     public function updatedPeriod(string $period): void
     {
+        $this->resetPage('historyPage');
         $this->resetPage('overviewPage');
         $this->resetPage('exchangePage');
         if ($period !== 'custom') {
@@ -138,6 +144,7 @@ class Finance extends Page
 
     public function updatedDateFrom(): void
     {
+        $this->resetPage('historyPage');
         $this->period = 'custom';
         $this->overviewSubcategory = '';
         $this->resetPage('overviewPage');
@@ -146,6 +153,7 @@ class Finance extends Page
 
     public function updatedDateUntil(): void
     {
+        $this->resetPage('historyPage');
         $this->period = 'custom';
         $this->overviewSubcategory = '';
         $this->resetPage('overviewPage');
@@ -279,17 +287,19 @@ class Finance extends Page
             return $this->overviewData();
         }
         $entries = collect();
+        $historyPagination = null;
 
         if ($this->historyMode === 'payments') {
-            $payments = $this->includesClinic()
-                ? $this->paymentQuery()->latest('payment_date')->latest('id')->limit(200)->get()
-                : collect();
-            $sales = $this->includesClinic()
-                ? $this->productSaleQuery()->latest('sold_at')->latest('id')->limit(200)->get()
-                : collect();
-            $partnerPayments = $this->includesPartner()
-                ? $this->partnerPaymentQuery()->latest('paid_at')->latest('id')->limit(200)->get()
-                : collect();
+            $sources = [];
+            if ($this->includesClinic()) {
+                $sources['payments'] = [$this->paymentQuery(), 'payment_date', 'payment-'];
+                $sources['sales'] = [$this->productSaleQuery(), 'sold_at', 'product-sale-'];
+            }
+            if ($this->includesPartner()) $sources['partnerPayments'] = [$this->partnerPaymentQuery(), 'paid_at', 'partner-payment-'];
+            [$historyPagination, $rows] = \App\Support\FinanceHistoryPage::make($sources);
+            $payments = $rows['payments'] ?? collect();
+            $sales = $rows['sales'] ?? collect();
+            $partnerPayments = $rows['partnerPayments'] ?? collect();
 
             $entries = $payments->map(function (Payment $payment): array {
                 $currencyAmount = (float) $payment->splits->where('currency', $this->currency)->sum('amount');
@@ -337,11 +347,12 @@ class Finance extends Page
                 ->when($this->source === 'clinic', fn (Builder $query): Builder => $query
                     ->where(fn (Builder $query): Builder => $query->whereNull('funding_source')->orWhereIn('funding_source', [FinanceTransaction::FUNDING_CLINIC, FinanceTransaction::FUNDING_MIXED])))
                 ->when($this->source === 'partner', fn (Builder $query): Builder => $query
-                    ->whereIn('funding_source', [FinanceTransaction::FUNDING_ISRAELI, FinanceTransaction::FUNDING_MIXED]))
-                ->latest('transaction_date')->latest('id')->limit(200)->get();
-            $partnerExpenses = $this->includesPartner()
-                ? $this->partnerExpenseQuery()->latest('transacted_at')->latest('id')->limit(200)->get()
-                : collect();
+                    ->whereIn('funding_source', [FinanceTransaction::FUNDING_ISRAELI, FinanceTransaction::FUNDING_MIXED]));
+            $sources = ['manual' => [$manual, 'transaction_date', 'finance-']];
+            if ($this->includesPartner()) $sources['partnerExpenses'] = [$this->partnerExpenseQuery(), 'transacted_at', 'partner-expense-'];
+            [$historyPagination, $rows] = \App\Support\FinanceHistoryPage::make($sources, groupExpenses: true);
+            $manual = $rows['manual'];
+            $partnerExpenses = $rows['partnerExpenses'] ?? collect();
             $entries = $manual->map(fn (FinanceTransaction $transaction): array => [
                 'key' => 'finance-'.$transaction->getKey(), 'manual_id' => $transaction->clinic_cash_gel === null ? $transaction->getKey() : null,
                 'source' => match ($transaction->funding_source) {
@@ -377,8 +388,8 @@ class Finance extends Page
         }
 
         if ($this->historyMode === 'cash_flow') {
-            $entries = $this->partnerMovementQuery()
-                ->latest('transacted_at')->latest('id')->limit(200)->get()
+            [$historyPagination, $rows] = \App\Support\FinanceHistoryPage::make(['movements' => [$this->partnerMovementQuery(), 'transacted_at', 'movement-']]);
+            $entries = $rows['movements']
                 ->map(fn (PartnerFinanceTransaction $transaction): array => $this->movementEntry($transaction));
         }
 
@@ -439,6 +450,7 @@ class Finance extends Page
 
         return [
             'entries' => $entries,
+            'historyPagination' => $historyPagination,
             'income' => round($income, 2),
             'expense' => round($expense, 2),
             'result' => round($income - $expense, 2),
@@ -474,8 +486,8 @@ class Finance extends Page
         $selectedCurrency = $currency ?? $this->currency;
 
         return Payment::query()->with(['visit.patient', 'splits', 'creator'])
-            ->when($this->restrictReportDates(), fn ($query) => $query->whereDate('payment_date', '>=', $this->dateFrom))
-            ->when($this->restrictReportDates(), fn ($query) => $query->whereDate('payment_date', '<=', $this->dateUntil))
+            ->when($this->restrictReportDates() && trim($this->search) === '', fn ($query) => $query->whereDate('payment_date', '>=', $this->dateFrom))
+            ->when($this->restrictReportDates() && trim($this->search) === '', fn ($query) => $query->whereDate('payment_date', '<=', $this->dateUntil))
             ->whereHas('splits', function (Builder $query) use ($selectedCurrency): void {
                 $query->where('currency', $selectedCurrency)
                     ->when(filled($this->paymentMethod), fn (Builder $query): Builder => $query->where('payment_method', $this->paymentMethod));
@@ -494,7 +506,7 @@ class Finance extends Page
     private function manualQuery(?string $currency = null): Builder
     {
         return FinanceTransaction::query()->with('creator')
-            ->when($this->restrictReportDates(), fn ($query) => $query->whereBetween('transaction_date', [
+            ->when($this->restrictReportDates() && trim($this->search) === '', fn ($query) => $query->whereBetween('transaction_date', [
                 Carbon::parse($this->dateFrom, config('app.timezone'))->startOfDay(),
                 Carbon::parse($this->dateUntil, config('app.timezone'))->endOfDay(),
             ]))
@@ -517,7 +529,7 @@ class Finance extends Page
     private function productSaleQuery(?string $currency = null): Builder
     {
         return ProductSale::query()->with(['patient', 'items.product', 'cashboxTransactions', 'creator'])
-            ->when($this->restrictReportDates(), fn ($query) => $query->whereBetween('sold_at', [
+            ->when($this->restrictReportDates() && trim($this->search) === '', fn ($query) => $query->whereBetween('sold_at', [
                 Carbon::parse($this->dateFrom, config('app.timezone'))->startOfDay(),
                 Carbon::parse($this->dateUntil, config('app.timezone'))->endOfDay(),
             ]))
@@ -543,7 +555,7 @@ class Finance extends Page
     private function partnerPaymentQuery(?string $currency = null): Builder
     {
         return PartnerPatientPayment::query()->with('patient')
-            ->when($this->restrictReportDates(), fn ($query) => $query->whereBetween('paid_at', [
+            ->when($this->restrictReportDates() && trim($this->search) === '', fn ($query) => $query->whereBetween('paid_at', [
                 Carbon::parse($this->dateFrom, config('app.timezone'))->startOfDay(),
                 Carbon::parse($this->dateUntil, config('app.timezone'))->endOfDay(),
             ]))
@@ -566,7 +578,7 @@ class Finance extends Page
     {
         return PartnerFinanceTransaction::query()->with(['creator', 'labSalarySettlement.technician'])->israeli()
             ->where('type', PartnerFinanceTransaction::TYPE_EXPENSE)
-            ->when($this->restrictReportDates(), fn ($query) => $query->whereBetween('transacted_at', [
+            ->when($this->restrictReportDates() && trim($this->search) === '', fn ($query) => $query->whereBetween('transacted_at', [
                 Carbon::parse($this->dateFrom, config('app.timezone'))->startOfDay(),
                 Carbon::parse($this->dateUntil, config('app.timezone'))->endOfDay(),
             ]))
@@ -611,7 +623,7 @@ class Finance extends Page
                 'partner' => [PartnerFinanceTransaction::SOURCE_ISRAELI],
                 default => [PartnerFinanceTransaction::SOURCE_CLINIC, PartnerFinanceTransaction::SOURCE_ISRAELI],
             })
-            ->when($this->restrictReportDates(), fn ($query) => $query->whereBetween('transacted_at', [
+            ->when($this->restrictReportDates() && trim($this->search) === '', fn ($query) => $query->whereBetween('transacted_at', [
                 Carbon::parse($this->dateFrom, config('app.timezone'))->startOfDay(),
                 Carbon::parse($this->dateUntil, config('app.timezone'))->endOfDay(),
             ]))
@@ -751,10 +763,15 @@ class Finance extends Page
             return collect();
         }
 
-        return $this->overviewMovementRecords()
-            ->where('type', PartnerFinanceTransaction::TYPE_EXCHANGE)
-            ->filter(fn (PartnerFinanceTransaction $exchange): bool => $exchange->from_currency === 'USD'
-                && $exchange->to_currency === 'GEL')
+        return PartnerFinanceTransaction::query()->with('creator')
+            ->where('type', PartnerFinanceTransaction::TYPE_EXCHANGE)->where('from_currency', 'USD')->where('to_currency', 'GEL')
+            ->where(function ($query) use ($signatures): void {
+                foreach ($signatures as $signature) {
+                    [$source, $date, $author] = explode('|', $signature);
+                    $query->orWhere(fn ($q) => $q->where('source', $source === 'partner' ? PartnerFinanceTransaction::SOURCE_ISRAELI : PartnerFinanceTransaction::SOURCE_CLINIC)
+                        ->where('transacted_at', Carbon::parse($date))->when($author === 'system', fn ($q) => $q->whereNull('created_by'), fn ($q) => $q->where('created_by', $author)));
+                }
+            })->get()
             ->map(fn (PartnerFinanceTransaction $exchange): array => $this->movementEntry($exchange))
             ->filter(fn (array $exchange): bool => $signatures->contains($exchange['operation_signature']))
             ->values();

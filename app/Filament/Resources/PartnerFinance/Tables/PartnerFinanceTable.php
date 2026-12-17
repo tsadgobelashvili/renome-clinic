@@ -27,7 +27,7 @@ class PartnerFinanceTable
 {
     public static function configure(Table $table): Table
     {
-        return $table
+        return $table->description(fn ($livewire) => \App\Support\AllTimeSearch::indicator($livewire))
             ->header(view('filament.resources.partner-finance.summary', [
                 'summary' => app(PartnerFinanceSummary::class),
             ]))
@@ -39,8 +39,8 @@ class PartnerFinanceTable
                 ->selectSub(PartnerFinanceTransaction::select('expense_direction_id')->whereColumn('id', 'partner_finance_entries.source_id')->whereRaw("partner_finance_entries.source_type = 'transaction'"), 'expense_direction_id')
                 ->selectSub(PartnerFinanceTransaction::select('expense_type_id')->whereColumn('id', 'partner_finance_entries.source_id')->whereRaw("partner_finance_entries.source_type = 'transaction'"), 'expense_type_id')
                 ->where('source', PartnerFinanceTransaction::SOURCE_ISRAELI)
-                ->when($livewire->dateFrom, fn (Builder $query): Builder => $query->whereDate('transacted_at', '>=', $livewire->dateFrom))
-                ->when($livewire->dateUntil, fn (Builder $query): Builder => $query->whereDate('transacted_at', '<=', $livewire->dateUntil))
+                ->when(!\App\Support\AllTimeSearch::active($livewire) && $livewire->dateFrom, fn (Builder $query): Builder => $query->whereDate('transacted_at', '>=', $livewire->dateFrom))
+                ->when(!\App\Support\AllTimeSearch::active($livewire) && $livewire->dateUntil, fn (Builder $query): Builder => $query->whereDate('transacted_at', '<=', $livewire->dateUntil))
                 ->when($livewire->movementType, fn (Builder $query): Builder => $query->whereIn('transaction_type', self::transactionTypes($livewire->movementType)))
                 ->with(['patient', 'creator']))
             ->columns([
@@ -82,23 +82,23 @@ class PartnerFinanceTable
                 Filter::make('transacted_at')->label('პერიოდი')->schema([
                     DatePicker::make('from')->label('დან')->displayFormat('d.m.Y'),
                     DatePicker::make('until')->label('მდე')->displayFormat('d.m.Y'),
-                ])->query(fn (Builder $query, array $data): Builder => $query
-                    ->when($data['from'] ?? null, fn (Builder $query, string $date): Builder => $query->whereDate('transacted_at', '>=', $date))
-                    ->when($data['until'] ?? null, fn (Builder $query, string $date): Builder => $query->whereDate('transacted_at', '<=', $date))),
+                ])->query(fn (Builder $query, array $data, $livewire): Builder => $query
+                    ->when(\App\Support\AllTimeSearch::date($data, 'from', $livewire), fn (Builder $query, string $date): Builder => $query->whereDate('transacted_at', '>=', $date))
+                    ->when(\App\Support\AllTimeSearch::date($data, 'until', $livewire), fn (Builder $query, string $date): Builder => $query->whereDate('transacted_at', '<=', $date))),
                 SelectFilter::make('transaction_type')->label('მოძრაობის ტიპი')->placeholder('ყველა')->options([
                     'payment' => 'შემოსავალი',
                     PartnerFinanceTransaction::TYPE_EXPENSE => 'ხარჯი',
                     PartnerFinanceTransaction::TYPE_EXCHANGE => 'გაცვლა',
                     PartnerFinanceTransaction::TYPE_TRANSFER => 'ტრანსფერი',
                     PartnerFinanceTransaction::TYPE_OWNER_WITHDRAWAL => 'მფლობელის გატანა',
-                ])->query(fn (Builder $query, array $data): Builder => $query->when(
+                ])->query(fn (Builder $query, array $data, $livewire): Builder => $query->when(
                     $data['value'] ?? null,
                     fn (Builder $query, string $type): Builder => $query->whereIn('transaction_type', self::transactionTypes($type)),
                 )),
                 SelectFilter::make('currency')->label('ვალუტა')->options(array_combine(
                     array_keys(Currency::OPTIONS),
                     array_keys(Currency::OPTIONS),
-                ))->query(fn (Builder $query, array $data): Builder => $query->when(
+                ))->query(fn (Builder $query, array $data, $livewire): Builder => $query->when(
                     $data['value'] ?? null,
                     fn (Builder $query, string $currency): Builder => $query->where(fn (Builder $query): Builder => $query
                         ->where('currency', $currency)
@@ -106,7 +106,7 @@ class PartnerFinanceTable
                         ->orWhere('to_currency', $currency)),
                 )),
                 SelectFilter::make('account')->label('ანგარიში')->options(PartnerAccount::options())
-                    ->query(fn (Builder $query, array $data): Builder => $query->when(
+                    ->query(fn (Builder $query, array $data, $livewire): Builder => $query->when(
                         $data['value'] ?? null,
                         fn (Builder $query, string $account): Builder => $query->where(fn (Builder $query): Builder => $query
                             ->where('from_account', $account)

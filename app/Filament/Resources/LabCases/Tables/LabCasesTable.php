@@ -20,7 +20,7 @@ class LabCasesTable
     {
         $names = new LabTechnicianDisplay;
 
-        return $table->columns([
+        return $table->description(fn ($livewire) => \App\Support\AllTimeSearch::indicator($livewire))->columns([
             TextColumn::make('case_date')->label(__('lab.date'))->date('d.m.Y')->sortable(),
             TextColumn::make('doctor_display')->label(__('lab.doctor'))->searchable(['external_doctor_name']),
             TextColumn::make('patient_display')->label(__('lab.patient'))->searchable(query: fn ($query, string $search) => $query->where(fn ($q) => $q
@@ -56,12 +56,12 @@ class LabCasesTable
                         ->getOptionLabelUsing(fn ($value): ?string => app(LabPartyAutocomplete::class)->practitionerOptionLabel($value))
                         ->extraFieldWrapperAttributes(['class' => 'renome-lab-filter-doctor'])->searchable()->native(false),
                 ])])->columns(1)->columnSpanFull()
-                    ->query(fn ($query, array $data) => $query
+                    ->query(fn ($query, array $data, $livewire) => $query
                         ->when($data['doctor_id'] ?? null, fn ($q, $id) => str_starts_with((string) $id, 'employee:')
                             ? $q->where('assistant_employee_id', substr($id, 9)) : $q->where('doctor_id', $id))
                         ->when(filled($data['source'] ?? null) && $data['source'] !== 'all', fn ($q) => $q->where('source', $data['source']))
-                        ->when($data['from'] ?? null, fn ($q, $from) => $q->whereDate('case_date', '>=', substr($from, 0, 10)))
-                        ->when($data['until'] ?? null, fn ($q, $until) => $q->whereDate('case_date', '<=', substr($until, 0, 10)))),
+                        ->when(\App\Support\AllTimeSearch::date($data, 'from', $livewire), fn ($q, $from) => $q->whereDate('case_date', '>=', substr($from, 0, 10)))
+                        ->when(\App\Support\AllTimeSearch::date($data, 'until', $livewire), fn ($q, $until) => $q->whereDate('case_date', '<=', substr($until, 0, 10)))),
             ], FiltersLayout::Hidden)->filtersFormColumns(1)->deferFilters(false)->searchable(false)
             ->recordActions([])
             ->recordUrl(fn (LabCase $record): ?string => LabCaseResource::canEdit($record) ? LabCaseResource::getUrl('edit', ['record' => $record]) : null)
