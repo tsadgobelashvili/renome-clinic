@@ -1,4 +1,4 @@
-(function (state, config, backup = null) {
+(function (state, config, backup = null, selectDoctor = null) {
     return {
         rows: state, config, draftBackup: backup, labSearch: '', labPage: 1, draft: {}, editing: null, error: '', dirty: false,
         init() {
@@ -67,6 +67,8 @@
             if(!this.suggestedType(job)){this.error=this.config.labels.choose_procedure;return;}
             if (!this.config.jobs.some(j => Number(j.id) === Number(job.id)) || this.draft.lab_links.some(l => Number(l.lab_main_work_id) === Number(job.id)) || this.remaining(job) < 1) return;
             if (!this.config.patient) { this.error = this.config.labels.validation.patient; return; }
+            if (this.config.doctor && job.doctor_key && String(this.config.doctor) !== String(job.doctor_key)) return;
+            if (!this.config.doctor && !job.doctor_key && selectDoctor) { this.error = this.config.labels.validation.doctor; return; }
             let identity = false;
             if (job.patient_id !== this.config.patient && !job.associated) {
                 identity = confirm(this.config.labels.association_confirm + '\n' + this.config.patientName + ' ↔ ' + job.patient_name + '\n' + job.material + ' · ' + this.remaining(job));
@@ -75,6 +77,10 @@
             const quantity = this.remaining(job); this.draft.type = this.suggestedType(job); this.draft.direction = 'orthopedics';
             this.draft.material = job.material; this.draft.quantity = quantity + (this.config.jawQuantities ? this.draft.lab_links.reduce((n,l)=>n+Number(l.quantity||0),0) : 0); this.draft.jaw = job.jaw || ''; this.error = '';
             this.draft.lab_links.push({lab_main_work_id: job.id, patient_name: job.patient_name, doctor_name: job.doctor_name, material: job.material, jaw: job.jaw || '', quantity, notes: '', identity_confirmed: identity, confirmed: false});
+            if (!this.config.doctor && job.doctor_key) {
+                this.config.doctor = job.doctor_key;
+                if (selectDoctor) this.$nextTick(() => selectDoctor(job.doctor_key, job.id, this.draft));
+            }
         },
         sourceChanged() { const source = this.config.sources.find(s => Number(s.id) === Number(this.draft.source_visit_item_id)); if (source) { this.clearToothEntry(); this.draft.teeth = [...source.teeth].map(String); this.syncToothQuantity(); } },
         addOverride(tooth) { if (!this.draft.implant_overrides.some(o => o.tooth === tooth)) this.draft.implant_overrides.push({tooth, diameter: this.draft.diameter || '', length: this.draft.length || ''}); },
@@ -114,6 +120,7 @@
         remove(index) { if (confirm(this.config.labels.remove_procedure)) { this.rows = this.rows.filter((r,i) => i !== index); if (this.editing === index) this.reset(); else if (this.editing > index) this.editing--; } },
         date(value) { return value ? value.slice(0,10).split('-').reverse().join('.') : '—'; },
         location(row) { return (row.teeth || []).join(', ') || this.config.labels.jaws[row.jaw] || this.config.labels.sides[row.side] || row.location || [...new Set((row.lab_links || []).map(l => this.config.labels.jaws[l.jaw]).filter(Boolean))].join(', ') || '—'; },
-        details(row) { return [[row.upper_quantity ? (this.config.labels.short_upper||'Upper')+' '+row.upper_quantity : '',row.lower_quantity ? (this.config.labels.short_lower||'Lower')+' '+row.lower_quantity : ''].filter(Boolean).join(', '),row.manufacturer_name || this.config.options.find(o => Number(o.id) === Number(row.manufacturer_id))?.name, row.graft_name || this.config.options.find(o => Number(o.id) === Number(row.graft_id))?.name, row.material, row.diameter ? 'Ø'+row.diameter : '', row.length ? row.length+' mm' : '', row.description, ...(row.lab_links || []).map(l => '#'+l.lab_main_work_id+' '+l.material+' · '+l.quantity)].filter(Boolean).join(' · '); },
+        materials(row) { return [...new Map([row.material, ...(row.lab_links || []).map(link => link.material)].filter(Boolean).map(material => material.trim()).filter(Boolean).map(material => [material.toLocaleLowerCase(), material])).values()]; },
+        details(row) { return [[row.upper_quantity ? (this.config.labels.short_upper||'Upper')+' '+row.upper_quantity : '',row.lower_quantity ? (this.config.labels.short_lower||'Lower')+' '+row.lower_quantity : ''].filter(Boolean).join(', '),row.manufacturer_name || this.config.options.find(o => Number(o.id) === Number(row.manufacturer_id))?.name, row.graft_name || this.config.options.find(o => Number(o.id) === Number(row.graft_id))?.name, ...this.materials(row), row.diameter ? 'Ø'+row.diameter : '', row.length ? row.length+' mm' : '', row.description, row.notes].filter(Boolean).join(' · '); },
     };
 })

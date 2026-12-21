@@ -54,16 +54,17 @@ class AdminPanelProvider extends PanelProvider
             ->login(Login::class)
             ->brandName('')
             ->globalSearch(false)
-            ->topbar(false)
+            ->topbar(fn () => auth()->user()?->isClinicalUser() ?? false)
+            ->navigation(fn () => !auth()->user()?->isClinicalUser())
             ->favicon(asset('renome-favicon.svg'))
             ->sidebarCollapsibleOnDesktop()
             ->sidebarWidth('16rem')
             ->collapsedSidebarWidth('4rem')
             ->maxContentWidth(Width::Full)
-            ->homeUrl(function(){if(auth()->user()?->isClinicalUser())return \App\Filament\Resources\PartnerPatients\PartnerPatientResource::getUrl();
+            ->homeUrl(function(){if(auth()->user()?->isClinicalUser())return \App\Filament\Pages\ClinicalHistory::getUrl();
                 return auth()->user()?->isAssistant() ? (\App\Support\ClinicalFeatureAccess::allows(auth()->user()) ? \App\Filament\Pages\ClinicalHistory::getUrl() : \App\Filament\Resources\Patients\PatientResource::getUrl()) : (auth()->user()?->isLabTechnician() ? LabCaseResource::getUrl() : Dashboard::getUrl());})
             ->profile()
-            ->userMenu(position: UserMenuPosition::Sidebar)
+            ->userMenu(position: fn () => auth()->user()?->isClinicalUser() ? UserMenuPosition::Topbar : UserMenuPosition::Sidebar)
             ->breadcrumbs(false)
             ->navigationGroups([
                 NavigationGroup::make('კლინიკა')->icon(Heroicon::OutlinedBuildingOffice2)->collapsible(),
@@ -73,6 +74,8 @@ class AdminPanelProvider extends PanelProvider
                 NavigationGroup::make('ანალიტიკა')->icon(Heroicon::OutlinedChartPie)->collapsible(),
                 NavigationGroup::make('ადმინისტრირება')->icon(Heroicon::OutlinedCog6Tooth)->collapsible(),
             ])
+            ->renderHook(PanelsRenderHook::TOPBAR_START,
+                fn () => view('filament.clinical.workspace-navigation'))
             ->renderHook(PanelsRenderHook::PAGE_START,
                 fn (array $scopes) => view('filament.navigation.personnel', compact('scopes')),
                 scopes: PersonnelNavigation::RESOURCES)

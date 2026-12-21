@@ -14,7 +14,7 @@ class LoginResponse extends \Filament\Auth\Http\Responses\LoginResponse
         $user = Filament::auth()->user();
         if($user?->isClinicalUser()){
             abort_unless($user->hasClinicalAccess(),403);session()->forget('url.intended');session()->put('clinical_session_version',$user->clinicalAccess()->first()->session_version);
-            return redirect()->to(\App\Filament\Resources\PartnerPatients\PartnerPatientResource::getUrl());
+            return redirect()->to(\App\Filament\Pages\ClinicalHistory::getUrl());
         }
         if ($user?->isAssistant()) {
             abort_unless($user->canAccessPanel(Filament::getCurrentOrDefaultPanel()), 403);

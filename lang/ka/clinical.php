@@ -1,5 +1,7 @@
 <?php
 return [
+    'histories_tab' => 'ისტორიები',
+    'patients_tab' => 'პაციენტები',
     'view_full_history' => 'სრული ისტორიის ნახვა',
     'back_to_record' => 'ჩანაწერზე დაბრუნება',
     'bone_graft_material' => 'ძვლის მასალა',

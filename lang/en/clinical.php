@@ -1,5 +1,7 @@
 <?php
 return [
+    'histories_tab' => 'Histories',
+    'patients_tab' => 'Patients',
     'view_full_history' => 'View full history',
     'back_to_record' => 'Back to record',
     'bone_graft_material' => 'Bone graft material',

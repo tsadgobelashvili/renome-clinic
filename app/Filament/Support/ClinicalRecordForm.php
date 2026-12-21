@@ -30,11 +30,10 @@ final class ClinicalRecordForm
             Hidden::make('direction'), Hidden::make('clinical_draft_pending')->default(false)->dehydrated(false),
             Hidden::make('clinical_procedure_draft')->dehydrated(false), Hidden::make('pending_patient_id')->dehydrated(false),
             Grid::make(['default' => 1, 'md' => 3])->extraAttributes(['class' => 'clinical-meta-row'])->schema([
-                Select::make('patient_id')->label(__('clinical.patient'))->default($patientId)->required()->searchable()->live()
+                Select::make('patient_id')->label(__('clinical.patient'))->default($patientId)->required()->searchable()->searchDebounce(300)->live()
                     ->validationMessages(['required' => __('clinical.validation.patient')])
                     ->disabled($patientId !== null || $recordId !== null)->dehydrated()
-                    ->getSearchResultsUsing(fn (string $search) => Patient::searchForClinic($search)->limit(30)->get(['id', 'first_name', 'last_name', 'birth_date'])
-                        ->mapWithKeys(fn ($p) => [$p->id => self::patientLabel($p)])->all())
+                    ->getSearchResultsUsing(fn (string $search) => \App\Support\ClinicalPatientSearch::options($search))
                     ->getOptionLabelUsing(fn ($value) => ($patient = Patient::find($value)) ? self::patientLabel($patient) : null)
                     ->afterStateUpdated(function ($state, $old, Get $get, Set $set) use ($patientId, $recordId): void {
                         if ($patientId !== null || $recordId !== null) {
@@ -53,7 +52,14 @@ final class ClinicalRecordForm
                         $set('lab_manual', false);
                     }),
                 Select::make('doctor_id')->label(__('clinical.doctor'))->required()->searchable()->native(false)->live()
-                    ->afterStateUpdated(function (Set $set, Get $get): void {
+                    ->afterStateUpdated(function (Set $set, Get $get, $state, $old): void {
+                        $automaticWork = $get('lab_auto_work_id');
+                        $set('lab_auto_work_id', null);
+                        if (blank($old) && $automaticWork) {
+                            $case = \App\Models\LabMainWork::find($automaticWork)?->labCase;
+                            $key = $case?->doctor_id ?: ($case?->assistant_employee_id ? 'employee:'.$case->assistant_employee_id : null);
+                            if ($key && (string)$key === (string)$state) { $set('lab_page', 1); return; }
+                        }
                         $set('lab_page', 1); $set('lab_manual', false); $set('lab_search', null);
                         $set('procedures', array_values(array_filter($get('procedures') ?? [], fn ($row) => empty($row['lab_links']) && empty($row['source_visit_item_id']) && empty($row['source_visit_id']))));
                         $draft = $get('clinical_procedure_draft') ?? [];
@@ -71,19 +77,21 @@ final class ClinicalRecordForm
             ViewField::make('patient_change_notice')->hiddenLabel()->dehydrated(false)->columnSpanFull()
                 ->visible(fn (Get $get) => filled($get('pending_patient_id')))->view('filament.clinical.patient-change'),
             Hidden::make('lab_expanded')->default(false)->dehydrated(false),
+            Hidden::make('lab_auto_work_id')->dehydrated(false),
             Hidden::make('lab_manual')->default(false)->dehydrated(false)->live()->afterStateUpdated(fn (Set $set) => $set('lab_page',1)),
             Hidden::make('lab_search')->dehydrated(false)->live()->afterStateUpdated(function (Set $set, $state): void { $set('lab_page',1); $set('lab_manual', filled($state)); }), Hidden::make('lab_page')->default(1)->dehydrated(false)->live(),
             ViewField::make('procedures')->hiddenLabel()->default([])->required()->columnSpanFull()->view('filament.clinical.workspace')
                 ->validationMessages(['required' => __('clinical.validation.procedures'), 'min' => __('clinical.validation.procedures')])
                 ->viewData(fn (Get $get) => ['workspaceConfig' => [
-                    'patient' => (int) $get('patient_id'), 'patientName' => Patient::find($get('patient_id'))?->full_name, 'doctor' => (int)$get('doctor_id'), 'today' => today()->toDateString(), 'labPage' => max(1,(int)$get('lab_page')), 'labExpanded' => (bool) $get('lab_expanded'), 'manualSearch' => (bool)$get('lab_manual'), 'treatmentDate' => $get('treatment_date'), 'draftPending' => (bool) $get('clinical_draft_pending'), 'directions' => ClinicalCatalog::directions(), 'procedures' => collect(ClinicalCatalog::PROCEDURES)->map(fn ($items, $key) => ClinicalCatalog::procedures($key))->all(),
+                    'patient' => (int) $get('patient_id'), 'patientName' => Patient::find($get('patient_id'))?->full_name, 'doctor' => $get('doctor_id'), 'today' => today()->toDateString(), 'labPage' => max(1,(int)$get('lab_page')), 'labExpanded' => (bool) $get('lab_expanded'), 'manualSearch' => (bool)$get('lab_manual'), 'treatmentDate' => $get('treatment_date'), 'draftPending' => (bool) $get('clinical_draft_pending'), 'directions' => ClinicalCatalog::directions(), 'procedures' => collect(ClinicalCatalog::PROCEDURES)->map(fn ($items, $key) => ClinicalCatalog::procedures($key))->all(),
                     'correction' => $recordId !== null, 'jawQuantities' => true, 'labels' => __('clinical'), 'options' => ClinicalOption::orderBy('name')->get(['id','category','name','is_active'])->toArray(),
                     'catalog' => TreatmentCase::where('category', 'therapy')->where('is_active', true)->orderBy('name')->get(['id','name'])->toArray(),
-                    'jobs' => array_values(app(ClinicalLaboratory::class)->discover((int)$get('doctor_id'), (int)$get('patient_id'), $recordId, (bool)$get('lab_manual'), (string)$get('lab_search'), null, null, max(1,(int)$get('lab_page')))),
+                    'jobs' => array_values(app(ClinicalLaboratory::class)->discover($get('doctor_id'), (int)$get('patient_id'), $recordId, (bool)$get('lab_manual'), (string)$get('lab_search'), null, null, max(1,(int)$get('lab_page')))),
                     'sources' => app(ClinicalTherapySources::class)->options((int) $get('patient_id'), $recordId),
                 ]]),
             Grid::make(2)->schema([Textarea::make('notes')->label(__('clinical.notes'))->maxLength(10000)->rows(1)->autosize(),
                 Textarea::make('recommendations')->label(__('clinical.recommendations'))->maxLength(5000)->rows(1)->autosize()])->columnSpanFull(),
         ];
     }
+
 }

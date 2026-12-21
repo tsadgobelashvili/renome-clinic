@@ -130,7 +130,9 @@ final class ClinicalRecordWriter
                 foreach ($procedure['lab_links'] as $link) {
                     $job = $jobs->get($link['lab_main_work_id']);
                     $case = $job?->labCase()->lockForUpdate()->first();
-                    if(auth()->user()?->isClinicalUser())abort_unless($case && (int)$case->doctor_id===$data['doctor_id'],403);
+                    if(auth()->user()?->isClinicalUser())abort_unless($case && ($data['treating_employee_id']
+                        ? (int)$case->assistant_employee_id === $data['treating_employee_id']
+                        : (int)$case->doctor_id === $data['doctor_id']),403);
                     if (! $job || ! $case || ! in_array($case->status, ['open', 'completed'], true)) {
                         $this->reject('procedures', 'lab_invalid');
                     }

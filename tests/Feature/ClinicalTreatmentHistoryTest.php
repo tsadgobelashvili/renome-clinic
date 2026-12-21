@@ -110,7 +110,7 @@ test('doctor laboratory discovery keeps newest order and the selected doctor dur
     $lab=app(ClinicalLaboratory::class);
     expect(array_keys($lab->discover($this->doctor->id,$this->patient->id)))->toBe([$direct->id]);
     expect(array_keys($lab->discover($doctor->id,$this->patient->id)))->toBe([]);
-    expect($lab->discover(0,$this->patient->id))->toBe([]);
+    expect(array_keys($lab->discover(0,$this->patient->id)))->toBe([$direct->id]);
     $jobs=$lab->discover($this->doctor->id,$this->patient->id,null,true,'Alternative');
     expect($jobs)->toHaveCount(1)->and($lab->discover(0,0,null,true,'#'.$elsewhere->id))->toBe([]);
     expect(json_encode($jobs))->not->toContain('payable_quantity','technician_id','compensation','external_lab_zircon_rate');
@@ -154,6 +154,30 @@ test('doctor changes clear stale linked drafts and refresh automatic laboratory 
         ->and($page->get('mountedActions.0.data.clinical_procedure_draft'))->toBeNull()
         ->and($page->get('mountedActions.0.data.lab_page'))->toBe(1)
         ->and($page->get('mountedActions.0.data.lab_search'))->toBeNull();
+});
+
+test('patient only laboratory discovery lists all doctors and auto selection preserves the linked draft', function () {
+    $first = clinicalJob($this->patient, $this->doctor, 'open');
+    $otherDoctor = Doctor::create(['first_name'=>'Second','last_name'=>'Doctor']);
+    $second = clinicalJob($this->patient, $otherDoctor);
+    $lab = app(ClinicalLaboratory::class);
+    $jobs = $lab->discover(null,$this->patient->id);
+    expect(array_keys($jobs))->toBe([$second->id,$first->id])
+        ->and($jobs[$first->id]['doctor_key'])->toBe($this->doctor->id)
+        ->and($jobs[$second->id]['doctor_name'])->toBe($otherDoctor->full_name);
+    expect(array_keys($lab->discover($otherDoctor->id,$this->patient->id)))->toBe([$second->id]);
+    $linked=['direction'=>'orthopedics','type'=>'zirconia','lab_links'=>[['lab_main_work_id'=>$second->id,'quantity'=>2,'confirmed'=>false]]];
+    $page=Livewire::test(ClinicalHistory::class)->mountTableAction('addClinical')->fillForm(['patient_id'=>$this->patient->id]);
+    $page->set('mountedActions.0.data.clinical_procedure_draft',$linked)
+        ->set('mountedActions.0.data.lab_auto_work_id',$second->id)
+        ->set('mountedActions.0.data.doctor_id',$otherDoctor->id);
+    expect($page->get('mountedActions.0.data.clinical_procedure_draft'))->toBe($linked)
+        ->and($page->get('mountedActions.0.data.lab_auto_work_id'))->toBeNull();
+    $employee=\App\Models\Employee::create(['first_name'=>'Employee','last_name'=>'Doctor','position_id'=>\App\Models\EmployeePosition::where('name','Assistant')->sole()->id,'is_active'=>true,'show_in_lab_doctor_list'=>true,'show_in_clinical_doctor_list'=>true]);
+    $case=LabCase::create(['patient_id'=>$this->patient->id,'assistant_employee_id'=>$employee->id,'source'=>'clinic','case_date'=>today(),'status'=>'open']);
+    $work=$case->mainWorks()->create(['material'=>'zircon','quantity'=>3]);
+    $employeeJobs=$lab->discover('employee:'.$employee->id,$this->patient->id);
+    expect(array_keys($employeeJobs))->toBe([$work->id])->and($employeeJobs[$work->id]['doctor_key'])->toBe('employee:'.$employee->id);
 });
 
 test('laboratory identification uses linked profile birth dates and never matches identities by name',function(){
@@ -463,8 +487,9 @@ test('current procedure editor renders compact row below direction tabs in both 
     @$dom->loadHTML('<?xml encoding="UTF-8">'.$html);
     $xpath = new DOMXPath($dom);
     expect($xpath->query('//table[@data-clinical-current-procedure]/tbody/tr')->length)->toBe(1)
-        ->and($xpath->query('//table[@data-clinical-current-procedure]/thead/tr/th')->length)->toBe(5)
-        ->and($xpath->query('//table[@data-clinical-current-procedure]/tbody/tr/td')->length)->toBe(5)
+        ->and($xpath->query('//table[@data-clinical-current-procedure]/thead/tr/th')->length)->toBe(6)
+        ->and($xpath->query('//table[@data-clinical-current-procedure]/tbody/tr/td')->length)->toBe(6)
+        ->and($xpath->query('//table[@data-clinical-current-procedure]//input[@x-model="draft.notes"]')->length)->toBe(0)
         ->and($xpath->query('//table[@data-clinical-current-procedure]//button')->length)->toBe(0)
         ->and($xpath->query('//table[@data-clinical-current-procedure]//select[@x-model="draft.direction"]')->length)->toBe(0)
         ->and($html)->toContain('enterTeeth($event.target.value)', 'setProcedureDate($event.target.value)', 'commit()', 'x-model="draft.notes"', __('clinical.add_procedure'), 'cw-directions')
@@ -806,7 +831,7 @@ test('compact workspace confirms patient changes while preserving manual and can
     $page->set('mountedActions.0.data.patient_id',$other->id)->call('confirmClinicalPatientChange');
     expect((int)$page->get('mountedActions.0.data.patient_id'))->toBe($other->id)->and($page->get('mountedActions.0.data.procedures'))->toBe([$manual]);
     $component=$page->instance();$config=$component->getSchema($component->getMountedActionSchemaName())->getFlatFields()['procedures']->getViewData()['workspaceConfig'];
-    expect(array_column($config['jobs'],'id'))->toBe([]); // No doctor selected: show the doctor instruction.
+    expect(array_column($config['jobs'],'id'))->toBe([$second->id]); // Patient-only discovery after confirmed change.
 });
 test('compact 28 unit prefill saves 26 units keeps two remaining and renders table details', function () {
     $work=clinicalJob($this->patient,$this->doctor);$work->update(['quantity'=>28]);$before=$work->fresh()->getRawOriginal();

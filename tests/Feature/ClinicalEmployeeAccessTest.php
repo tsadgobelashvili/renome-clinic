@@ -11,7 +11,7 @@ test('owner manages linked doctor and assistant accounts without role replacemen
  $s=app(ClinicalAccountManager::class);$u=$s->save($person,['email'=>'clinical@example.test','password'=>'SyntheticPassword42','enabled'=>true]);
  expect($u->hasClinicalAccess())->toBeTrue()->and(Hash::check('SyntheticPassword42',$u->password))->toBeTrue();$hash=$u->password;$version=$u->clinicalAccess->session_version;
  auth()->logout();expect(auth()->attempt(['email'=>'clinical@example.test','password'=>'SyntheticPassword42']))->toBeTrue();
- $response=app(\App\Http\Responses\LoginResponse::class)->toResponse(request());expect($response->getTargetUrl())->toContain('partner-patients')->and(session('clinical_session_version'))->toBe($version);
+ $response=app(\App\Http\Responses\LoginResponse::class)->toResponse(request());expect($response->getTargetUrl())->toContain('clinical-history')->and(session('clinical_session_version'))->toBe($version);
  $this->actingAs($this->owner);
  $s->save($person,['email'=>'changed@example.test','password'=>'','enabled'=>true]);expect($u->fresh()->password)->toBe($hash);
  $s->save($person,['email'=>'changed@example.test','password'=>'NewSyntheticPassword43','enabled'=>false]);expect($u->fresh()->hasClinicalAccess())->toBeFalse()->and($u->fresh()->clinicalAccess->session_version)->toBeGreaterThan($version);
