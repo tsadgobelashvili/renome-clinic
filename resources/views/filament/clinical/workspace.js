@@ -27,6 +27,7 @@
         isDenture() { return ['denture','implant_denture'].includes(this.draft.type); },
         stage(type) { return ['temporary_fixation','temporary_crown'].includes(type) ? 'temporary' : 'permanent'; },
         procedureChanged() { this.error = ''; if(this.config.jawQuantities && this.editing === null){for(const key of ['upper_quantity','lower_quantity','quantity','_clinical_jaw_state','_clinical_had_jaws','_clinical_manual_quantity'])delete this.draft[key];this.draft.jaw_mode=this.draft.type==='implantation';} if(this.draft.type!=='implantation')delete this.draft.jaw_mode; if(this.isDenture()){delete this.draft.upper_quantity;delete this.draft.lower_quantity;} this.syncToothQuantity(); this.jawQuantitiesChanged(); },
+        needsLocation() { return ['sinus_lift','augmentation'].includes(this.draft.type) || this.isDenture() || this.draft.direction === 'orthopedics' && !this.isCrown() && !(this.isFixation() && this.draft.lab_links.length); },
         usesJawQuantities() { return ['implantation','zirconia','temporary_crown'].includes(this.draft.type); },
         hasJawQuantities() { return [this.draft.upper_quantity,this.draft.lower_quantity].some(v=>v!==undefined && v!==null && v!==''); },
         jawQuantitiesChanged() {

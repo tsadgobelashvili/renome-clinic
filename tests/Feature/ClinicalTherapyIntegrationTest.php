@@ -47,6 +47,16 @@ test('numeric endodontic recognition rejects prices invalid FDI and other servic
     }
 });
 
+test('endodontic list summary hides inferred wording while retaining confirmation metadata', function (string $locale) {
+    app()->setLocale($locale);
+    $entry=app(ClinicalHistoryReader::class)->query($this->patient->id)->sole();
+    $raw=app(ClinicalHistoryReader::class)->details($entry);
+    $html=view('filament.clinical.summary',['getRecord'=>fn ()=>$entry])->render();
+    expect($html)->toContain(__('clinical.endodontics'), '14, 15')->not->toContain(__('clinical.inferred'));
+    expect($raw['procedures'][0]['inferred'])->toBeTrue()
+        ->and(app(\App\Services\ClinicalHistoryPresentation::class)->visit($raw)['needs_confirmation'])->toBeTrue();
+})->with(['ka','en']);
+
 test('therapy projection parses only explicit clinical teeth and preserves procedure names',function(){
     $p=app(ClinicalTherapyProjection::class);
     foreach(['14, 15','24, 25, 26','36'] as $name){$row=$p->describe((object)['custom_service_name'=>$name]);expect($row['inferred'])->toBeTrue()->and($row['label'])->toBe('ენდოდონტია');}

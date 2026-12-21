@@ -3,7 +3,7 @@
     $clinicalSummary = $entry->summary;
     if ($entry->source === 'visit') {
         $clinicalSummary = collect(app(\App\Services\ClinicalHistoryReader::class)->therapyProcedures($entry->source_id))
-            ->map(fn ($p) => $p['label'].' — '.implode(', ', $p['details']['teeth']).(!empty($p['inferred']) ? ' ('.__('clinical.inferred').')' : ''))->join("\n");
+            ->map(fn ($p) => $p['label'].' — '.implode(', ', $p['details']['teeth']))->join("\n");
     }
     if ($entry->source === 'clinical' && $entry->clinicalRecord) {
         $clinicalSummary = $entry->clinicalRecord->procedures

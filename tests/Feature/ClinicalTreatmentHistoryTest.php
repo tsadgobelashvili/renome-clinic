@@ -487,13 +487,18 @@ test('current procedure editor renders compact row below direction tabs in both 
     @$dom->loadHTML('<?xml encoding="UTF-8">'.$html);
     $xpath = new DOMXPath($dom);
     expect($xpath->query('//table[@data-clinical-current-procedure]/tbody/tr')->length)->toBe(1)
-        ->and($xpath->query('//table[@data-clinical-current-procedure]/thead/tr/th')->length)->toBe(6)
-        ->and($xpath->query('//table[@data-clinical-current-procedure]/tbody/tr/td')->length)->toBe(6)
+        ->and($xpath->query('//table[@data-clinical-current-procedure]/thead/tr/th')->length)->toBe(8)
+        ->and($xpath->query('//table[@data-clinical-current-procedure]/tbody/tr/td')->length)->toBe(8)
+        ->and($xpath->query('//input[@x-model="draft.upper_quantity"]/parent::td')->length)->toBe(1)
+        ->and($xpath->query('//input[@x-model="draft.lower_quantity"]/parent::td')->length)->toBe(1)
         ->and($xpath->query('//table[@data-clinical-current-procedure]//input[@x-model="draft.notes"]')->length)->toBe(0)
         ->and($xpath->query('//table[@data-clinical-current-procedure]//button')->length)->toBe(0)
         ->and($xpath->query('//table[@data-clinical-current-procedure]//select[@x-model="draft.direction"]')->length)->toBe(0)
         ->and($html)->toContain('enterTeeth($event.target.value)', 'setProcedureDate($event.target.value)', 'commit()', 'x-model="draft.notes"', __('clinical.add_procedure'), 'cw-directions')
         ->not->toContain('min-width:1100px');
+    $directory=storage_path('framework/testing/orthopedic-row-preview');
+    if (!is_dir($directory)) mkdir($directory,0777,true);
+    file_put_contents($directory.'/'.$locale.'-fragment.html', $html);
 })->with(['ka','en']);
 
 test('selected laboratory assignments remain read only and reload from original records', function (string $locale) {
