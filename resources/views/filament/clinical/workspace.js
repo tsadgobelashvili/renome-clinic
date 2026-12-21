@@ -99,7 +99,6 @@
             }
             if (!this.draft.type) { this.error = this.config.labels.choose_procedure; return; }
             if (['extraction','filling','root_canal','restoration'].includes(this.draft.type) && !this.draft.teeth.length) { this.error = this.config.labels.select_teeth; return; }
-            if (this.isFixation() && this.draft.lab_links.some(l => !l.confirmed)) { this.error = this.config.labels.lab_confirm; return; }
             if (this.editing === null && !this.draft.date_explicit && this.draft.treatment_date === this.draft._default_date) this.draft.treatment_date = this.config.treatmentDate;
             if (!this.draft.treatment_date && !this.draft.date_explicit) this.draft.treatment_date = this.config.treatmentDate;
             const selectedDate = this.draft.treatment_date || '';
@@ -109,6 +108,8 @@
             for(const key of ['_clinical_jaw_state','_clinical_had_jaws','_clinical_manual_quantity','tooth_entry','tooth_entry_invalid','date_entry','_default_date'])delete row[key];
             row._clinical_key ||= this.rowKey();
             if (!this.isFixation()) row.lab_links = [];
+            // Only explicit addition stages confirmation; Fill remains unconfirmed.
+            row.lab_links.forEach(link => { link.confirmed = true; });
             if (row.lab_links.length && !['zirconia','temporary_crown','denture','implant_denture'].includes(row.type)) { delete row.quantity; delete row.material; delete row.jaw; }
             if (row.type !== 'implantation') row.implant_overrides = [];
             if (row.direction !== 'therapy') { delete row.source_visit_item_id; delete row.source_visit_id; delete row.source_inferred; delete row.source_confirmed; delete row.catalog_treatment_case_id; }

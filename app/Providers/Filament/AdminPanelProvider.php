@@ -54,8 +54,18 @@ class AdminPanelProvider extends PanelProvider
             ->login(Login::class)
             ->brandName('')
             ->globalSearch(false)
-            ->topbar(fn () => auth()->user()?->isClinicalUser() ?? false)
-            ->navigation(fn () => !auth()->user()?->isClinicalUser())
+            ->topbar(false)
+            ->navigation(fn () => auth()->user()?->isClinicalUser()
+                ? (new \Filament\Navigation\NavigationBuilder)->items([
+                    \Filament\Navigation\NavigationItem::make(__('clinical.histories_tab'))
+                        ->icon(Heroicon::OutlinedClipboardDocumentList)
+                        ->url(\App\Filament\Pages\ClinicalHistory::getUrl())
+                        ->isActiveWhen(fn () => request()->routeIs('filament.admin.pages.clinical-history')),
+                    \Filament\Navigation\NavigationItem::make(__('clinical.patients_tab'))
+                        ->icon(Heroicon::OutlinedUsers)
+                        ->url(\App\Filament\Resources\PartnerPatients\PartnerPatientResource::getUrl())
+                        ->isActiveWhen(fn () => request()->routeIs('filament.admin.resources.partner-patients.*') || request()->routeIs('filament.admin.resources.patients.*')),
+                ]) : true)
             ->favicon(asset('renome-favicon.svg'))
             ->sidebarCollapsibleOnDesktop()
             ->sidebarWidth('16rem')
@@ -64,7 +74,7 @@ class AdminPanelProvider extends PanelProvider
             ->homeUrl(function(){if(auth()->user()?->isClinicalUser())return \App\Filament\Pages\ClinicalHistory::getUrl();
                 return auth()->user()?->isAssistant() ? (\App\Support\ClinicalFeatureAccess::allows(auth()->user()) ? \App\Filament\Pages\ClinicalHistory::getUrl() : \App\Filament\Resources\Patients\PatientResource::getUrl()) : (auth()->user()?->isLabTechnician() ? LabCaseResource::getUrl() : Dashboard::getUrl());})
             ->profile()
-            ->userMenu(position: fn () => auth()->user()?->isClinicalUser() ? UserMenuPosition::Topbar : UserMenuPosition::Sidebar)
+            ->userMenu(position: UserMenuPosition::Sidebar)
             ->breadcrumbs(false)
             ->navigationGroups([
                 NavigationGroup::make('კლინიკა')->icon(Heroicon::OutlinedBuildingOffice2)->collapsible(),
@@ -74,8 +84,6 @@ class AdminPanelProvider extends PanelProvider
                 NavigationGroup::make('ანალიტიკა')->icon(Heroicon::OutlinedChartPie)->collapsible(),
                 NavigationGroup::make('ადმინისტრირება')->icon(Heroicon::OutlinedCog6Tooth)->collapsible(),
             ])
-            ->renderHook(PanelsRenderHook::TOPBAR_START,
-                fn () => view('filament.clinical.workspace-navigation'))
             ->renderHook(PanelsRenderHook::PAGE_START,
                 fn (array $scopes) => view('filament.navigation.personnel', compact('scopes')),
                 scopes: PersonnelNavigation::RESOURCES)

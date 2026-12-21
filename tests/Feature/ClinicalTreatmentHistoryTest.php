@@ -343,6 +343,26 @@ test('surgical validation rejects invalid input', function (array $procedure) {
     [['type' => 'other', 'description' => '']], [['type' => 'implant_removal', 'quantity' => -1]],
 ]);
 
+test('laboratory confirmation is persisted only when a validated staged procedure is saved', function () {
+    $work=clinicalJob($this->patient,$this->doctor,'open');
+    $source=$work->fresh()->getRawOriginal();
+    $input=clinicalFixation($this->patient,$this->doctor,$work,2);
+    $input['procedures'][0]['lab_links'][0]['confirmed']=false;
+    expect(fn ()=>app(ClinicalRecordWriter::class)->save($input))->toThrow(ValidationException::class);
+    expect(ClinicalLabLink::count())->toBe(0);
+    $input['procedures'][0]['lab_links'][0]['confirmed']=true;
+    $record=app(ClinicalRecordWriter::class)->save($input);
+    expect(ClinicalLabLink::sole()->snapshot['confirmed'])->toBeTrue()
+        ->and($record->audits()->sole()->after['procedures'][0]['lab_links'][0]['snapshot']['confirmed'])->toBeTrue()
+        ->and($work->fresh()->getRawOriginal())->toBe($source);
+    expect(fn ()=>app(ClinicalRecordWriter::class)->save([...$input,'request_key'=>(string)Str::uuid()]))->toThrow(ValidationException::class);
+    $page=Livewire::test(ClinicalHistory::class)->mountTableAction('addClinical');
+    view()->share('errors', new \Illuminate\Support\ViewErrorBag);
+    $component=$page->instance();
+    $html=$component->getSchema($component->getMountedActionSchemaName())->toHtml();
+    expect($html)->not->toContain('x-model="link.confirmed"', __('clinical.confirm_fixation'));
+});
+
 test('partial clinical fixation is editable independent of the lab source', function (string $status) {
     $work = clinicalJob($this->patient, $this->doctor, $status);
     $source = $work->fresh()->getRawOriginal();

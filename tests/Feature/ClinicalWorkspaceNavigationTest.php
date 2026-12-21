@@ -9,7 +9,7 @@ use Illuminate\Support\Str;
 
 uses(RefreshDatabase::class);
 
-test('restricted workspace lands on histories with bilingual active tabs account controls and no sidebar', function (string $locale) {
+test('restricted workspace lands on histories with bilingual sidebar items and account controls', function (string $locale) {
     $owner=User::factory()->create(['role'=>'owner']); $this->actingAs($owner);
     $doctor=Doctor::create(['first_name'=>'Synthetic','last_name'=>'Navigation','is_active'=>true]);
     $user=app(ClinicalAccountManager::class)->save($doctor,['enabled'=>true,'email'=>'navigation@example.test','password'=>'SyntheticPassword42']);
@@ -18,16 +18,17 @@ test('restricted workspace lands on histories with bilingual active tabs account
     $response=app(\App\Http\Responses\LoginResponse::class)->toResponse(request());
     expect($response->getTargetUrl())->toBe(\App\Filament\Pages\ClinicalHistory::getUrl())
         ->and(session('url.intended'))->toBeNull()
-        ->and(Filament::getCurrentOrDefaultPanel()->hasNavigation())->toBeFalse()
-        ->and(Filament::getCurrentOrDefaultPanel()->hasTopbar())->toBeTrue();
+        ->and(Filament::getCurrentOrDefaultPanel()->hasNavigation())->toBeTrue()
+        ->and(Filament::getCurrentOrDefaultPanel()->hasTopbar())->toBeFalse();
     foreach (['/clinical-history'=>'Histories','/partner-patients'=>'Patients'] as $path=>$active) {
-        $html=$this->get($path)->assertOk()->assertSee('data-clinical-workspace-navigation',false)
-            ->assertSee(__('clinical.histories_tab'))->assertSee(__('clinical.patients_tab'))->assertSee('/logout',false)
-            ->assertDontSee('<aside',false)->getContent();
-        $dom=new DOMDocument; @$dom->loadHTML('<?xml encoding="UTF-8">'.$html);
-        $xpath=new DOMXPath($dom);
-        $links=$xpath->query('//nav[@data-clinical-workspace-navigation]/a[@aria-current="page"]');
-        expect($links->length)->toBe(1)->and($links->item(0)->textContent)->toBe($active==='Histories' ? __('clinical.histories_tab') : __('clinical.patients_tab'));
+        $this->get($path)->assertOk()->assertDontSee('data-clinical-workspace-navigation',false)->assertSee('fi-body-has-navigation',false);
+        $panel=Filament::getCurrentOrDefaultPanel();
+        $items=collect($panel->getNavigation())->flatMap(fn ($group)=>$group->getItems())->values();
+        expect($items->map(fn ($item)=>$item->getLabel())->all())->toBe([__('clinical.histories_tab'),__('clinical.patients_tab')]);
+        expect($items->filter(fn ($item)=>$item->isActive())->count())->toBe(1);
+        expect($items[$active==='Histories'?0:1]->isActive())->toBeTrue();
+        expect($panel->getUserMenuPosition())->toBe(\Filament\Enums\UserMenuPosition::Sidebar);
+        expect($panel->getLogoutUrl())->toContain('/logout');
     }
     expect(Filament::getCurrentOrDefaultPanel()->getHomeUrl())->toBe(\App\Filament\Pages\ClinicalHistory::getUrl());
 })->with(['ka','en']);

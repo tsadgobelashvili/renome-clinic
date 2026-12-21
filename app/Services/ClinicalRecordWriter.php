@@ -159,7 +159,7 @@ final class ClinicalRecordWriter
                 $row = $record->procedures()->create(['direction' => $procedure['direction'], 'source_visit_item_id' => $procedure['source_visit_item_id'], 'type' => $procedure['type'], 'details' => $procedure['details'], 'sort_order' => $order]);
                 foreach ($procedure['lab_links'] as $link) {
                     $job = $jobs->get($link['lab_main_work_id']);
-                    $row->labLinks()->create([...Arr::except($link, ['confirmed', 'identity_confirmed']), 'snapshot' => [...$link['snapshot'],
+                    $row->labLinks()->create([...Arr::except($link, ['confirmed', 'identity_confirmed']), 'snapshot' => [...$link['snapshot'], 'confirmed' => true,
                         'source_quantity' => $job->quantity, 'source_material' => $job->material, 'lab_case_id' => $job->lab_case_id,
                         'source_jaw' => null, 'completed_at' => null]]);
                 }

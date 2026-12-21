@@ -34,7 +34,7 @@
         .clinical-workspace .cw-muted{color:#64748b;font-size:11px}.clinical-workspace .cw-error{color:#b91c1c;margin:5px 0}
         .clinical-workspace .clinical-odontogram{overflow:auto;color:#334155}.clinical-tooth:focus{outline:none}.clinical-tooth:focus .tooth-focus{stroke:#168692;stroke-width:2}
         .clinical-workspace .cw-compact-select{width:220px;max-width:100%}.clinical-workspace .cw-check{display:flex;flex-direction:row;align-items:center;gap:5px;white-space:normal}
-        .clinical-workspace .cw-row-actions{display:flex;gap:6px;padding-bottom:1px;margin-inline-start:auto}.clinical-workspace .cw-link-table{min-width:850px}.clinical-workspace .cw-link-table input{height:28px}
+        .clinical-workspace .cw-row-actions{display:flex;gap:6px;padding-bottom:1px;margin-inline-start:auto}.clinical-workspace .cw-link-table{min-width:0;table-layout:fixed}.clinical-workspace .cw-link-table input{height:28px}
         .dark .clinical-workspace th,.dark .clinical-workspace .cw-directions{background:#18252e;color:#e2e8f0}
         @media(max-width:760px){.clinical-meta-row > .fi-sc{grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important}.clinical-workspace .cw-grid > label{flex:1 1 140px}}
         @media(max-width:480px){.clinical-meta-row > .fi-sc{grid-template-columns:minmax(0,1fr)!important}.clinical-workspace .cw-grid > label{flex:1 1 100%}}
@@ -74,13 +74,12 @@
         <div x-show="draft.direction === 'therapy'" class="cw-muted">{{ __('clinical.reconcile_hint') }}</div>
         <label class="cw-check" x-show="draft.direction === 'therapy' && (draft.source_inferred || config.sources.some(s => Number(s.id) === Number(draft.source_visit_item_id) && s.inferred))"><input type="checkbox" x-model="draft.source_confirmed">{{ __('clinical.confirm_source') }}</label>
         <div x-show="isFixation() && draft.lab_links.length" class="cw-table-wrap">
-            <table class="cw-link-table"><thead><tr><th>{{ __('clinical.patient') }}</th><th>{{ __('clinical.doctor') }}</th><th>{{ __('clinical.material') }}</th><th>{{ __('clinical.jaw') }}</th><th>{{ __('clinical.quantity') }}</th><th>{{ __('clinical.notes') }}</th><th>{{ __('clinical.confirmation') }}</th><th></th></tr></thead><tbody>
+            <table class="cw-link-table"><colgroup><col style="width:21%"><col style="width:21%"><col style="width:15%"><col style="width:12%"><col style="width:8%"><col style="width:19%"><col style="width:4%"></colgroup><thead><tr><th>{{ __('clinical.patient') }}</th><th>{{ __('clinical.doctor') }}</th><th>{{ __('clinical.material') }}</th><th>{{ __('clinical.jaw') }}</th><th>{{ __('clinical.quantity') }}</th><th>{{ __('clinical.notes') }}</th><th></th></tr></thead><tbody>
                 <template x-for="(link,index) in draft.lab_links" :key="index"><tr>
                     <td x-text="link.patient_name || '—'" style="max-width:180px;overflow-wrap:anywhere"></td><td x-text="link.doctor_name || '—'" style="max-width:180px;overflow-wrap:anywhere"></td><td><input aria-label="{{ __('clinical.material') }}" x-model="link.material" maxlength="150"></td>
                     <td><select aria-label="{{ __('clinical.jaw') }}" x-model="link.jaw"><option value="">—</option><template x-for="(label,key) in config.labels.jaws"><option :value="key" x-show="key !== 'custom'" x-text="label"></option></template></select></td>
                     <td style="width:80px"><input aria-label="{{ __('clinical.quantity') }}" type="number" min="1" max="1000" x-model="link.quantity" @input="if(isCrown()) draft.quantity=draft.lab_links.reduce((n,l)=>n+Number(l.quantity||0),0)"></td>
                     <td><input aria-label="{{ __('clinical.notes') }}" x-model="link.notes" maxlength="5000"></td>
-                    <td><label class="cw-check" :title="config.labels.lab_confirm"><input type="checkbox" x-model="link.confirmed">{{ __('clinical.confirm_fixation') }}</label></td>
                     <td><button type="button" @click="draft.lab_links.splice(index,1)" aria-label="{{ __('clinical.remove') }}">×</button></td>
                 </tr></template>
             </tbody></table>
