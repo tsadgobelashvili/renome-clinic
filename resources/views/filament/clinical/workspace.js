@@ -13,8 +13,13 @@
             this.$watch('draft.upper_quantity', () => this.jawQuantitiesChanged());
             this.$watch('draft.lower_quantity', () => this.jawQuantitiesChanged());
         },
+        setProcedureDate(value) {
+            this.draft.date_entry = value; this.draft.date_explicit = true;
+            const text = value.trim();
+            this.draft.treatment_date = /^\d{2}\.\d{2}\.\d{4}$/.test(text) ? text.split('.').reverse().join('-') : text;
+        },
         rowKey() { return 'clinical-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2); },
-        reset(direction = 'surgery') { this.draft = {direction, type: '', treatment_date: this.config.treatmentDate || '', teeth: [], lab_links: [], implant_overrides: [], notes: ''}; this.editing = null; this.error = ''; this.$nextTick(() => this.dirty = false); },
+        reset(direction = 'surgery') { this.draft = {direction, type: '', treatment_date: this.config.treatmentDate || '', _default_date: this.config.treatmentDate || '', teeth: [], lab_links: [], implant_overrides: [], notes: ''}; this.editing = null; this.error = ''; this.$nextTick(() => this.dirty = false); },
         changeDirection(direction) { this.draft.direction = direction; this.draft.type = ''; this.error = ''; if(this.config.jawQuantities){for(const key of ['upper_quantity','lower_quantity','quantity','jaw_mode','_clinical_jaw_state','_clinical_had_jaws','_clinical_manual_quantity'])delete this.draft[key];} },
         visibleDirections() { return this.config.directions || {}; },
         availableProcedures() { const all=this.config.procedures?.[this.draft.direction] || {}; if(this.draft.direction !== 'orthopedics')return all; const allowed=['zirconia','temporary_crown','denture','implant_denture']; if(this.editing !== null)allowed.push(this.draft.type); return Object.fromEntries(Object.entries(all).filter(([k])=>allowed.includes(k))); },
@@ -88,10 +93,13 @@
             if (!this.draft.type) { this.error = this.config.labels.choose_procedure; return; }
             if (['extraction','filling','root_canal','restoration'].includes(this.draft.type) && !this.draft.teeth.length) { this.error = this.config.labels.select_teeth; return; }
             if (this.isFixation() && this.draft.lab_links.some(l => !l.confirmed)) { this.error = this.config.labels.lab_confirm; return; }
-            if (this.editing === null && !this.draft.date_explicit) this.draft.treatment_date = this.config.treatmentDate;
-            this.draft.treatment_date ||= this.config.treatmentDate;
+            if (this.editing === null && !this.draft.date_explicit && this.draft.treatment_date === this.draft._default_date) this.draft.treatment_date = this.config.treatmentDate;
+            if (!this.draft.treatment_date && !this.draft.date_explicit) this.draft.treatment_date = this.config.treatmentDate;
+            const selectedDate = this.draft.treatment_date || '';
+            const parsedDate = new Date(selectedDate + 'T00:00:00Z');
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(selectedDate) || !Number.isFinite(parsedDate.getTime()) || parsedDate.toISOString().slice(0,10) !== selectedDate || this.config.today && selectedDate > this.config.today) { this.error = this.config.labels.validation.invalid; return; }
             let row = JSON.parse(JSON.stringify(this.draft));
-            for(const key of ['_clinical_jaw_state','_clinical_had_jaws','_clinical_manual_quantity','tooth_entry','tooth_entry_invalid'])delete row[key];
+            for(const key of ['_clinical_jaw_state','_clinical_had_jaws','_clinical_manual_quantity','tooth_entry','tooth_entry_invalid','date_entry','_default_date'])delete row[key];
             row._clinical_key ||= this.rowKey();
             if (!this.isFixation()) row.lab_links = [];
             if (row.lab_links.length && !['zirconia','temporary_crown','denture','implant_denture'].includes(row.type)) { delete row.quantity; delete row.material; delete row.jaw; }
