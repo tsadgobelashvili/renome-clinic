@@ -21,7 +21,7 @@
         isCrown() { return ['zirconia','temporary_crown'].includes(this.draft.type); },
         isDenture() { return ['denture','implant_denture'].includes(this.draft.type); },
         stage(type) { return ['temporary_fixation','temporary_crown'].includes(type) ? 'temporary' : 'permanent'; },
-        procedureChanged() { this.error = ''; if(this.config.jawQuantities && this.editing === null){for(const key of ['upper_quantity','lower_quantity','quantity','_clinical_jaw_state','_clinical_had_jaws','_clinical_manual_quantity'])delete this.draft[key];this.draft.jaw_mode=this.draft.type==='implantation';} if(this.draft.type!=='implantation')delete this.draft.jaw_mode; if(this.isDenture()){delete this.draft.upper_quantity;delete this.draft.lower_quantity;} this.syncImplantQuantity(); this.jawQuantitiesChanged(); },
+        procedureChanged() { this.error = ''; if(this.config.jawQuantities && this.editing === null){for(const key of ['upper_quantity','lower_quantity','quantity','_clinical_jaw_state','_clinical_had_jaws','_clinical_manual_quantity'])delete this.draft[key];this.draft.jaw_mode=this.draft.type==='implantation';} if(this.draft.type!=='implantation')delete this.draft.jaw_mode; if(this.isDenture()){delete this.draft.upper_quantity;delete this.draft.lower_quantity;} this.syncToothQuantity(); this.jawQuantitiesChanged(); },
         usesJawQuantities() { return ['implantation','zirconia','temporary_crown'].includes(this.draft.type); },
         hasJawQuantities() { return [this.draft.upper_quantity,this.draft.lower_quantity].some(v=>v!==undefined && v!==null && v!==''); },
         jawQuantitiesChanged() {
@@ -36,9 +36,24 @@
             this.draft._clinical_had_jaws=this.hasJawQuantities();this.draft._clinical_jaw_state=state;
             if(this.isCrown() && this.draft.lab_links.length===1)this.draft.lab_links[0].quantity=this.draft.quantity;
         },
+        enterTeeth(value) {
+            this.draft.tooth_entry = value;
+            const text = value.trim();
+            const tokens = text ? text.split(/[\s,;|/]+/).filter(Boolean) : [];
+            const teeth = tokens.map(token => token.replace('.', ''));
+            const valid = tokens.every((token,index) => /^[1-8]\.?[1-8]$/.test(token) && /^(?:[1-4][1-8]|[5-8][1-5])$/.test(teeth[index]));
+            this.draft.tooth_entry_invalid = !valid;
+            if (!valid) { this.error = this.config.labels.validation.invalid; return; }
+            this.error = ''; this.draft.teeth = [...new Set(teeth)]; this.syncToothQuantity();
+        },
+        syncToothQuantity() {
+            if (['extraction','filling','root_canal','restoration'].includes(this.draft.type)) this.draft.quantity = this.draft.teeth.length;
+            this.syncImplantQuantity();
+        },
+        clearToothEntry() { delete this.draft.tooth_entry; delete this.draft.tooth_entry_invalid; },
         syncImplantQuantity() { if (this.draft.type === 'implantation' && this.draft.teeth.length) { if(this.config.jawQuantities){this.draft.upper_quantity=this.draft.teeth.filter(t=>Number(t)<30).length || '';this.draft.lower_quantity=this.draft.teeth.filter(t=>Number(t)>=30).length || '';this.draft.jaw_mode=true;this.jawQuantitiesChanged();}else this.draft.quantity = this.draft.teeth.length;} },
-        toggleTooth(tooth) { tooth = String(tooth); this.draft.teeth = this.draft.teeth.includes(tooth) ? this.draft.teeth.filter(t => t !== tooth) : [...this.draft.teeth, tooth]; this.syncImplantQuantity(); },
-        selectJaw(jaw) { const upper = ['18','17','16','15','14','13','12','11','21','22','23','24','25','26','27','28']; const lower = ['48','47','46','45','44','43','42','41','31','32','33','34','35','36','37','38']; this.draft.teeth = jaw === 'upper' ? upper : jaw === 'lower' ? lower : jaw === 'both' ? [...upper,...lower] : []; this.syncImplantQuantity(); },
+        toggleTooth(tooth) { this.clearToothEntry(); tooth = String(tooth); this.draft.teeth = this.draft.teeth.includes(tooth) ? this.draft.teeth.filter(t => t !== tooth) : [...this.draft.teeth, tooth]; this.syncToothQuantity(); },
+        selectJaw(jaw) { this.clearToothEntry(); const upper = ['18','17','16','15','14','13','12','11','21','22','23','24','25','26','27','28']; const lower = ['48','47','46','45','44','43','42','41','31','32','33','34','35','36','37','38']; this.draft.teeth = jaw === 'upper' ? upper : jaw === 'lower' ? lower : jaw === 'both' ? [...upper,...lower] : []; this.syncToothQuantity(); },
         isFixation() { return ['temporary_fixation','permanent_fixation','zirconia','temporary_crown','denture','implant_denture'].includes(this.draft.type); },
         quantity(row) { return (row.lab_links || []).length ? row.lab_links.reduce((n,l) => n + Number(l.quantity || 0),0) : (row.teeth || []).length && ['extraction','filling','root_canal','restoration'].includes(row.type) ? row.teeth.length : row.quantity || '—'; },
         suggestedType(job) { if(this.isFixation())return this.draft.type; if(this.config.jawQuantities){if(job.material_code==='other')return '';return job.material_code==='pmma' || job.suggested_type==='temporary_fixation' ? 'temporary_crown':'zirconia';} return job.suggested_type || 'permanent_fixation'; },
@@ -56,10 +71,11 @@
             this.draft.material = job.material; this.draft.quantity = quantity + (this.config.jawQuantities ? this.draft.lab_links.reduce((n,l)=>n+Number(l.quantity||0),0) : 0); this.draft.jaw = job.jaw || ''; this.error = '';
             this.draft.lab_links.push({lab_main_work_id: job.id, patient_name: job.patient_name, doctor_name: job.doctor_name, material: job.material, jaw: job.jaw || '', quantity, notes: '', identity_confirmed: identity, confirmed: false});
         },
-        sourceChanged() { const source = this.config.sources.find(s => Number(s.id) === Number(this.draft.source_visit_item_id)); if (source) this.draft.teeth = [...source.teeth].map(String); },
+        sourceChanged() { const source = this.config.sources.find(s => Number(s.id) === Number(this.draft.source_visit_item_id)); if (source) { this.clearToothEntry(); this.draft.teeth = [...source.teeth].map(String); this.syncToothQuantity(); } },
         addOverride(tooth) { if (!this.draft.implant_overrides.some(o => o.tooth === tooth)) this.draft.implant_overrides.push({tooth, diameter: this.draft.diameter || '', length: this.draft.length || ''}); },
         commit() {
             this.error = '';
+            if(this.draft.tooth_entry_invalid) { this.error = this.config.labels.validation.invalid; return; }
             if(this.config.jawQuantities && ['implantation','zirconia','temporary_crown','denture','implant_denture'].includes(this.draft.type)) {
                 this.jawQuantitiesChanged(); const u=Number(this.draft.upper_quantity || 0),l=Number(this.draft.lower_quantity || 0),q=Number(this.draft.quantity || 0);
                 const top=this.draft.teeth.filter(t=>Number(t)<30).length, bottom=this.draft.teeth.length-top;
@@ -75,7 +91,7 @@
             if (this.editing === null && !this.draft.date_explicit) this.draft.treatment_date = this.config.treatmentDate;
             this.draft.treatment_date ||= this.config.treatmentDate;
             let row = JSON.parse(JSON.stringify(this.draft));
-            for(const key of ['_clinical_jaw_state','_clinical_had_jaws','_clinical_manual_quantity'])delete row[key];
+            for(const key of ['_clinical_jaw_state','_clinical_had_jaws','_clinical_manual_quantity','tooth_entry','tooth_entry_invalid'])delete row[key];
             row._clinical_key ||= this.rowKey();
             if (!this.isFixation()) row.lab_links = [];
             if (row.lab_links.length && !['zirconia','temporary_crown','denture','implant_denture'].includes(row.type)) { delete row.quantity; delete row.material; delete row.jaw; }

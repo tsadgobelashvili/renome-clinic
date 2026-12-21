@@ -453,6 +453,21 @@ test('full history modal ignores list filters preserves procedure dates and offe
     expect($writer->formData($record)['procedures'][0]['treatment_date'])->toBe('2026-12-02');
 })->with(['ka','en']);
 
+test('current procedure editor renders one aligned editable row in both languages', function (string $locale) {
+    app()->setLocale($locale);
+    $page = Livewire::test(ClinicalHistory::class)->mountTableAction('addClinical');
+    view()->share('errors', new \Illuminate\Support\ViewErrorBag);
+    $component = $page->instance();
+    $html = $component->getSchema($component->getMountedActionSchemaName())->toHtml();
+    $dom = new DOMDocument;
+    @$dom->loadHTML('<?xml encoding="UTF-8">'.$html);
+    $xpath = new DOMXPath($dom);
+    expect($xpath->query('//table[@data-clinical-current-procedure]/tbody/tr')->length)->toBe(1)
+        ->and($xpath->query('//table[@data-clinical-current-procedure]/thead/tr/th')->length)->toBe(7)
+        ->and($xpath->query('//table[@data-clinical-current-procedure]/tbody/tr/td')->length)->toBe(7)
+        ->and($html)->toContain('enterTeeth($event.target.value)', 'commit()', 'x-model="draft.notes"', __('clinical.add_procedure'));
+})->with(['ka','en']);
+
 test('selected laboratory assignments remain read only and reload from original records', function (string $locale) {
     app()->setLocale($locale);
     $work = clinicalJob($this->patient, $this->doctor);
