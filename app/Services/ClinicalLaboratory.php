@@ -15,7 +15,7 @@ final class ClinicalLaboratory
         if (!$doctorId) return [];
         if(auth()->user()?->isClinicalUser() && $patientId)\Illuminate\Support\Facades\Gate::authorize('view',\App\Models\Patient::findOrFail($patientId));
         $query = LabMainWork::query()->select(['id','lab_case_id','material','quantity'])
-            ->whereHas('labCase', fn ($q) => $q->where('status','completed')->where('doctor_id',$doctorId))
+            ->whereHas('labCase', fn ($q) => $q->whereIn('status', ['open', 'completed'])->where('doctor_id',$doctorId))
             ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('clinical_lab_associations as a')->whereColumn('a.lab_main_work_id','lab_main_works.id')->where('a.patient_id','!=',$patientId))
             ->with(['labCase:id,patient_id,doctor_id,assistant_employee_id,external_patient_name,external_doctor_name,source,case_date,status',
                 'labCase.patient:id,first_name,last_name,first_name_latin,last_name_latin,lab_display_name,birth_date', 'labCase.doctor:id,first_name,last_name,first_name_en,last_name_en', 'labCase.assistantEmployee']);
@@ -60,7 +60,7 @@ final class ClinicalLaboratory
         if(auth()->user()?->isClinicalUser())Gate::authorize('view',\App\Models\Patient::findOrFail($patientId));
         Gate::authorize('viewAny', \App\Models\ClinicalRecord::class);
         $works = LabMainWork::query()->select(['id', 'lab_case_id', 'material', 'quantity'])
-            ->whereHas('labCase', fn ($q) => $q->where('patient_id', $patientId)->where('status', 'completed'))
+            ->whereHas('labCase', fn ($q) => $q->where('patient_id', $patientId)->whereIn('status', ['open', 'completed']))
             ->with(['labCase:id,patient_id,case_date,status'])->orderByDesc('id')->get();
         $used = ClinicalLabLink::query()->selectRaw('lab_main_work_id, stage, SUM(quantity) AS total')
             ->when($excludeRecord, fn ($q) => $q->whereNotIn('clinical_procedure_id',

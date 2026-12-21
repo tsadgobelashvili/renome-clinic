@@ -131,7 +131,7 @@ final class ClinicalRecordWriter
                     $job = $jobs->get($link['lab_main_work_id']);
                     $case = $job?->labCase()->lockForUpdate()->first();
                     if(auth()->user()?->isClinicalUser())abort_unless($case && (int)$case->doctor_id===$data['doctor_id'],403);
-                    if (! $job || ! $case || $case->status !== 'completed') {
+                    if (! $job || ! $case || ! in_array($case->status, ['open', 'completed'], true)) {
                         $this->reject('procedures', 'lab_invalid');
                     }
                     app(ClinicalLabAssociation::class)->confirm($job, $data['patient_id'], (bool)($link['identity_confirmed'] ?? false));

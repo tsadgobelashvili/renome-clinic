@@ -102,9 +102,10 @@ test('direction filter matches the procedures on each actual treatment date', fu
         ->assertCanSeeTableRecords([$entries[1]])->assertCanNotSeeTableRecords([$entries[0]]);
 });
 
-test('doctor laboratory discovery keeps newest order and the selected doctor during name search', function () {
+test('doctor laboratory discovery keeps newest order and the selected doctor during name search', function (string $status) {
     $other=Patient::create(['first_name'=>'Alternative','last_name'=>'Spelling']);
-    $direct=clinicalJob($this->patient,$this->doctor);$alternative=clinicalJob($other,$this->doctor);
+    $direct=clinicalJob($this->patient,$this->doctor,$status);$alternative=clinicalJob($other,$this->doctor,$status);
+    $direct->labCase->update(['case_date'=>'2020-01-01']);
     $doctor=Doctor::create(['first_name'=>'Other','last_name'=>'Practitioner']);$elsewhere=clinicalJob($other,$doctor);
     $lab=app(ClinicalLaboratory::class);
     expect(array_keys($lab->discover($this->doctor->id,$this->patient->id)))->toBe([$alternative->id,$direct->id]);
@@ -113,7 +114,7 @@ test('doctor laboratory discovery keeps newest order and the selected doctor dur
     $jobs=$lab->discover($this->doctor->id,$this->patient->id,null,true,'Alternative');
     expect($jobs)->toHaveCount(1)->and($lab->discover(0,0,null,true,'#'.$elsewhere->id))->toBe([]);
     expect(json_encode($jobs))->not->toContain('payable_quantity','technician_id','compensation','external_lab_zircon_rate');
-});
+})->with(['open', 'completed']);
 
 test('laboratory alias and material searches never compare text against an integer job id', function () {
     $alias = Patient::create(['first_name' => 'Alternative', 'last_name' => 'Spelling']);
@@ -290,8 +291,8 @@ test('surgical validation rejects invalid input', function (array $procedure) {
     [['type' => 'other', 'description' => '']], [['type' => 'implant_removal', 'quantity' => -1]],
 ]);
 
-test('partial clinical fixation is editable independent of the completed lab source', function () {
-    $work = clinicalJob($this->patient, $this->doctor);
+test('partial clinical fixation is editable independent of the lab source', function (string $status) {
+    $work = clinicalJob($this->patient, $this->doctor, $status);
     $source = $work->fresh()->getRawOriginal();
     $case = $work->labCase->fresh()->getRawOriginal();
     $jobs = app(ClinicalLaboratory::class)->jobs($this->patient->id, 'permanent_fixation');
@@ -308,7 +309,7 @@ test('partial clinical fixation is editable independent of the completed lab sou
     app(ClinicalRecordWriter::class)->save($edit, $record->id);
     expect(app(ClinicalLaboratory::class)->jobs($this->patient->id, 'permanent_fixation')[$work->id]['remaining'])->toBe(2)
         ->and($work->fresh()->getRawOriginal())->toBe($source);
-});
+})->with(['open', 'completed']);
 
 test('cross patient unfinished unconfirmed and duplicate lab links are rejected', function (string $case) {
     $work = clinicalJob($this->patient, $this->doctor, $case === 'unfinished' ? 'in_progress' : 'completed');
