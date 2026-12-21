@@ -22,6 +22,8 @@ trait InteractsWithClinicalPatientContext
         }
         $data['patient_id'] = $patient->id;
         $data['lab_page'] = 1;
+        $data['lab_search'] = null;
+        $data['lab_manual'] = false;
         $data['pending_patient_id'] = null;
         $this->mountedActions[0]['data'] = $data;
         $this->resetValidation();

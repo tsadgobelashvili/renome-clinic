@@ -48,9 +48,19 @@ final class ClinicalRecordForm
                             return;
                         }
                         $set('pending_patient_id', null);
+                        $set('lab_page', 1);
+                        $set('lab_search', null);
+                        $set('lab_manual', false);
                     }),
                 Select::make('doctor_id')->label(__('clinical.doctor'))->required()->searchable()->native(false)->live()
-                    ->afterStateUpdated(function (Set $set): void { $set('lab_page',1); $set('lab_manual',false); })
+                    ->afterStateUpdated(function (Set $set, Get $get): void {
+                        $set('lab_page', 1); $set('lab_manual', false); $set('lab_search', null);
+                        $set('procedures', array_values(array_filter($get('procedures') ?? [], fn ($row) => empty($row['lab_links']) && empty($row['source_visit_item_id']) && empty($row['source_visit_id']))));
+                        $draft = $get('clinical_procedure_draft') ?? [];
+                        if (!empty($draft['lab_links']) || !empty($draft['source_visit_item_id']) || !empty($draft['source_visit_id'])) {
+                            $set('clinical_procedure_draft', null); $set('clinical_draft_pending', false);
+                        }
+                    })
                     ->validationMessages(['required' => __('clinical.validation.doctor')])
                     ->getOptionLabelUsing(fn ($value) => \App\Support\ClinicalDoctorOptions::label($value))
                     ->disabled($recordId !== null && ! auth()->user()?->isOwner() && !auth()->user()?->isClinicalUser())->dehydrated()
@@ -62,7 +72,7 @@ final class ClinicalRecordForm
                 ->visible(fn (Get $get) => filled($get('pending_patient_id')))->view('filament.clinical.patient-change'),
             Hidden::make('lab_expanded')->default(false)->dehydrated(false),
             Hidden::make('lab_manual')->default(false)->dehydrated(false)->live()->afterStateUpdated(fn (Set $set) => $set('lab_page',1)),
-            Hidden::make('lab_search')->dehydrated(false)->live()->afterStateUpdated(fn (Set $set) => $set('lab_page',1)), Hidden::make('lab_page')->default(1)->dehydrated(false)->live(),
+            Hidden::make('lab_search')->dehydrated(false)->live()->afterStateUpdated(function (Set $set, $state): void { $set('lab_page',1); $set('lab_manual', filled($state)); }), Hidden::make('lab_page')->default(1)->dehydrated(false)->live(),
             ViewField::make('procedures')->hiddenLabel()->default([])->required()->columnSpanFull()->view('filament.clinical.workspace')
                 ->validationMessages(['required' => __('clinical.validation.procedures'), 'min' => __('clinical.validation.procedures')])
                 ->viewData(fn (Get $get) => ['workspaceConfig' => [

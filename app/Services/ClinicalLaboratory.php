@@ -14,11 +14,21 @@ final class ClinicalLaboratory
         Gate::authorize('create', \App\Models\ClinicalRecord::class);
         if (!$doctorId) return [];
         if(auth()->user()?->isClinicalUser() && $patientId)\Illuminate\Support\Facades\Gate::authorize('view',\App\Models\Patient::findOrFail($patientId));
+        if (!$manual && !$patientId) return [];
+        $patient = !$manual && $patientId ? \App\Models\Patient::findOrFail($patientId) : null;
         $query = LabMainWork::query()->select(['id','lab_case_id','material','quantity'])
             ->whereHas('labCase', fn ($q) => $q->whereIn('status', ['open', 'completed'])->where('doctor_id',$doctorId))
             ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('clinical_lab_associations as a')->whereColumn('a.lab_main_work_id','lab_main_works.id')->where('a.patient_id','!=',$patientId))
             ->with(['labCase:id,patient_id,doctor_id,assistant_employee_id,external_patient_name,external_doctor_name,source,case_date,status',
                 'labCase.patient:id,first_name,last_name,first_name_latin,last_name_latin,lab_display_name,birth_date', 'labCase.doctor:id,first_name,last_name,first_name_en,last_name_en', 'labCase.assistantEmployee']);
+        if (!$manual) {
+            $aliases = collect([$patient->full_name, trim($patient->first_name_latin.' '.$patient->last_name_latin), $patient->lab_display_name])
+                ->filter(fn ($name) => filled($name))->map(fn ($name) => mb_strtolower(trim($name)))->unique()->values()->all();
+            $query->where(fn ($q) => $q
+                ->whereHas('labCase', fn ($c) => $c->where('patient_id', $patientId)
+                    ->orWhere(fn ($external) => $external->whereNull('patient_id')->whereIn(\Illuminate\Support\Facades\DB::raw('LOWER(TRIM(external_patient_name))'), $aliases)))
+                ->orWhereExists(fn ($a) => $a->selectRaw('1')->from('clinical_lab_associations as a')->whereColumn('a.lab_main_work_id', 'lab_main_works.id')->where('a.patient_id', $patientId)));
+        }
         if (filled($from)) $query->whereHas('labCase', fn ($q) => $q->whereDate('case_date','>=',$from));
         if(auth()->user()?->isClinicalUser())$query->whereHas('labCase.patient');
         if (filled($until)) $query->whereHas('labCase', fn ($q) => $q->whereDate('case_date','<=',$until));

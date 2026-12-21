@@ -108,8 +108,8 @@ test('doctor laboratory discovery keeps newest order and the selected doctor dur
     $direct->labCase->update(['case_date'=>'2020-01-01']);
     $doctor=Doctor::create(['first_name'=>'Other','last_name'=>'Practitioner']);$elsewhere=clinicalJob($other,$doctor);
     $lab=app(ClinicalLaboratory::class);
-    expect(array_keys($lab->discover($this->doctor->id,$this->patient->id)))->toBe([$alternative->id,$direct->id]);
-    expect(array_keys($lab->discover($doctor->id,$this->patient->id)))->toBe([$elsewhere->id]);
+    expect(array_keys($lab->discover($this->doctor->id,$this->patient->id)))->toBe([$direct->id]);
+    expect(array_keys($lab->discover($doctor->id,$this->patient->id)))->toBe([]);
     expect($lab->discover(0,$this->patient->id))->toBe([]);
     $jobs=$lab->discover($this->doctor->id,$this->patient->id,null,true,'Alternative');
     expect($jobs)->toHaveCount(1)->and($lab->discover(0,0,null,true,'#'.$elsewhere->id))->toBe([]);
@@ -128,6 +128,34 @@ test('laboratory alias and material searches never compare text against an integ
     expect(array_keys($lab->discover($this->doctor->id, $this->patient->id, null, true, 'Alternative')))->toBe([$job->id]);
 });
 
+test('automatic laboratory discovery uses patient identity aliases and confirmed associations without unrelated patients', function () {
+    $this->patient->update(['lab_display_name' => 'Known Laboratory Alias']);
+    $direct = clinicalJob($this->patient, $this->doctor, 'open');
+    $other = Patient::create(['first_name' => 'Unrelated', 'last_name' => 'Patient']);
+    $unrelated = clinicalJob($other, $this->doctor);
+    $external = LabCase::create(['source'=>'external','doctor_id'=>$this->doctor->id,'external_patient_name'=>'Known Laboratory Alias','case_date'=>'2020-01-01','status'=>'open']);
+    $alias = $external->mainWorks()->create(['material'=>'zircon','quantity'=>3]);
+    $lab = app(ClinicalLaboratory::class);
+    expect(array_keys($lab->discover($this->doctor->id, $this->patient->id)))->toContain($direct->id, $alias->id)->not->toContain($unrelated->id);
+    expect($lab->discover($this->doctor->id, 0))->toBe([]);
+    expect(array_keys($lab->discover($this->doctor->id,$this->patient->id,null,true,'Unrelated')))->toBe([$unrelated->id]);
+});
+
+test('doctor changes clear stale linked drafts and refresh automatic laboratory results', function () {
+    $work = clinicalJob($this->patient, $this->doctor, 'open');
+    $other = Doctor::create(['first_name'=>'Another','last_name'=>'Doctor']);
+    $linked = ['direction'=>'orthopedics','type'=>'zirconia','lab_links'=>[['lab_main_work_id'=>$work->id]]];
+    $page = Livewire::test(ClinicalHistory::class)->mountTableAction('addClinical')->fillForm([
+        'patient_id'=>$this->patient->id,'doctor_id'=>$this->doctor->id,'procedures'=>[$linked],
+        'clinical_procedure_draft'=>$linked,'clinical_draft_pending'=>true,'lab_page'=>4,'lab_manual'=>true,'lab_search'=>'Old search',
+    ]);
+    $page->set('mountedActions.0.data.doctor_id',$other->id);
+    expect($page->get('mountedActions.0.data.procedures'))->toBe([])
+        ->and($page->get('mountedActions.0.data.clinical_procedure_draft'))->toBeNull()
+        ->and($page->get('mountedActions.0.data.lab_page'))->toBe(1)
+        ->and($page->get('mountedActions.0.data.lab_search'))->toBeNull();
+});
+
 test('laboratory identification uses linked profile birth dates and never matches identities by name',function(){
     $this->patient->update(['birth_date'=>'1990-02-03']);
     $direct=clinicalJob($this->patient,$this->doctor);$direct->labCase->update(['case_date'=>'2026-12-02']);
@@ -136,15 +164,15 @@ test('laboratory identification uses linked profile birth dates and never matche
     $case=LabCase::create(['source'=>'external','doctor_id'=>$this->doctor->id,'external_patient_name'=>$this->patient->full_name,'case_date'=>'2026-12-04','status'=>'completed']);
     $unlinked=$case->mainWorks()->create(['material'=>'zircon','quantity'=>2]);
     $before=DB::table('lab_cases')->orderBy('id')->get()->toJson();
-    $lab=app(ClinicalLaboratory::class);$jobs=$lab->discover($this->doctor->id,$this->patient->id);
+    $lab=app(ClinicalLaboratory::class);$jobs=$lab->discover($this->doctor->id,$this->patient->id,null,true);
     expect(array_keys($jobs))->toBe([$unlinked->id,$alternative->id,$direct->id])
         ->and($jobs[$direct->id]['birth_date'])->toBe('03.02.1990')->and($jobs[$alternative->id]['birth_date'])->toBe('12.05.1985')
         ->and($jobs[$unlinked->id]['birth_date'])->toBeNull()->and($jobs[$unlinked->id]['patient_id'])->toBe(0)
         ->and($jobs[$direct->id]['doctor_name'])->toBe($this->doctor->full_name);
-    foreach(['Alternative','Spelling','Alternative Spelling'] as $name)expect(array_keys($lab->discover($this->doctor->id,$this->patient->id,null,false,$name)))->toBe([$alternative->id]);
+    foreach(['Alternative','Spelling','Alternative Spelling'] as $name)expect(array_keys($lab->discover($this->doctor->id,$this->patient->id,null,true,$name)))->toBe([$alternative->id]);
     $alias->update(['lab_display_name'=>'Separate Laboratory Alias']);
-    expect(array_keys($lab->discover($this->doctor->id,$this->patient->id,null,false,'Laboratory Alias')))->toBe([$alternative->id]);
-    expect($lab->discover($this->doctor->id,$this->patient->id,null,false,'Laboratory Alias')[$alternative->id]['patient_name'])->toBe('Separate Laboratory Alias');
+    expect(array_keys($lab->discover($this->doctor->id,$this->patient->id,null,true,'Laboratory Alias')))->toBe([$alternative->id]);
+    expect($lab->discover($this->doctor->id,$this->patient->id,null,true,'Laboratory Alias')[$alternative->id]['patient_name'])->toBe('Separate Laboratory Alias');
     expect(DB::table('lab_cases')->orderBy('id')->get()->toJson())->toBe($before)->and(DB::table('clinical_lab_associations')->count())->toBe(0);
 });
 

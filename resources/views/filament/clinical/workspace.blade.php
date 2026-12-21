@@ -56,7 +56,7 @@
             </div>
         </div>
         @include('filament.clinical.odontogram')
-        <details x-show="draft.direction === 'orthopedics'" data-clinical-lab-suggestions :open="config.labExpanded" @toggle="if($el.open !== config.labExpanded) { config.labExpanded=$el.open; $wire.set('mountedActions.0.data.lab_expanded', $el.open, false); }"><summary style="cursor:pointer;padding:5px 0">{{ __('clinical.lab_search') }}</summary>
+        <details x-show="draft.direction === 'orthopedics'" data-clinical-lab-suggestions :open="config.labExpanded || !!(config.patient && config.doctor)" @toggle="if($el.open !== config.labExpanded) { config.labExpanded=$el.open; $wire.set('mountedActions.0.data.lab_expanded', $el.open, false); }"><summary style="cursor:pointer;padding:5px 0">{{ __('clinical.lab_search') }}</summary>
             <div class="cw-toolbar">
                 <input style="width:230px" aria-label="{{ __('clinical.lab_name_search') }}" placeholder="{{ __('clinical.lab_name_search') }}" wire:model.live.debounce.400ms="{{ preg_replace('/procedures$/', 'lab_search', $getStatePath()) }}">
                 <button type="button" wire:click="$set('{{ preg_replace('/procedures$/', 'lab_page', $getStatePath()) }}', {{ max(1, (int)$workspaceConfig['labPage'] - 1) }})">‹</button>
@@ -64,9 +64,9 @@
                 <button type="button" @disabled(count($workspaceConfig['jobs']) < 10) wire:click="$set('{{ preg_replace('/procedures$/', 'lab_page', $getStatePath()) }}', {{ max(1,(int)$workspaceConfig['labPage']) + 1 }})">›</button>
             </div>
             @if(!$errors->has('mountedActions.0.data.doctor_id'))<span class="cw-muted" x-show="!config.doctor">{{ __('clinical.validation.doctor') }}</span>@endif
-            <div class="cw-table-wrap"><table><thead><tr><th>{{ __('clinical.patient_full_name') }}</th><th>{{ __('clinical.birth_date') }}</th><th>{{ __('clinical.doctor') }}</th><th>{{ __('clinical.lab_work_date') }}</th><th>{{ __('clinical.lab_material') }}</th><th>{{ __('clinical.jaw') }}</th><th>{{ __('clinical.quantity') }}</th><th>{{ __('clinical.remaining') }}</th><th></th></tr></thead><tbody>
-                <template x-for="job in config.jobs" :key="job.id"><tr><td x-text="job.patient_name"></td><td x-text="job.birth_date || '—'"></td><td x-text="job.doctor_name || '—'"></td><td x-text="job.case_date"></td><td x-text="job.material"></td><td x-text="job.jaw ? config.labels.jaws[job.jaw] || job.jaw : '—'"></td><td x-text="job.quantity"></td><td x-text="remaining(job)"></td><td><button type="button" @click="selectJob(job)" :disabled="remaining(job) < 1 || draft.lab_links.some(l => Number(l.lab_main_work_id) === Number(job.id))" x-text="remaining(job) < 1 ? config.labels.fully_recorded : config.labels.prefill"></button></td></tr></template>
-                <tr x-show="!config.jobs.length"><td colspan="9" class="cw-muted">{{ __('clinical.no_lab') }}</td></tr>
+            <div class="cw-table-wrap"><table><thead><tr><th>{{ __('clinical.patient') }}</th><th>{{ __('clinical.birth_date') }}</th><th>{{ __('clinical.doctor') }}</th><th>{{ __('clinical.date') }}</th><th>{{ __('clinical.lab_material') }}</th><th>{{ __('clinical.jaw') }}</th><th>{{ __('clinical.quantity') }}</th><th></th></tr></thead><tbody>
+                <template x-for="job in config.jobs" :key="job.id"><tr><td x-text="job.patient_name"></td><td x-text="job.birth_date || '—'"></td><td x-text="job.doctor_name || '—'"></td><td x-text="job.case_date"></td><td x-text="job.material"></td><td x-text="job.jaw ? config.labels.jaws[job.jaw] || job.jaw : '—'"></td><td x-text="job.quantity"></td><td><button type="button" @click="selectJob(job)" :disabled="remaining(job) < 1 || draft.lab_links.some(l => Number(l.lab_main_work_id) === Number(job.id))" x-text="remaining(job) < 1 ? config.labels.fully_recorded : config.labels.prefill"></button></td></tr></template>
+                <tr x-show="!config.jobs.length"><td colspan="8" class="cw-muted">{{ __('clinical.no_lab') }}</td></tr>
             </tbody></table></div>
             
         </details>
