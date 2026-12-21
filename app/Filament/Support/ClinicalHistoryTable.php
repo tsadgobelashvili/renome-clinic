@@ -76,8 +76,15 @@ final class ClinicalHistoryTable
                         Action::make('recordPdfEn')->label('PDF — English')->size('sm')->url(route('patients.clinical-record.pdf', [$record->patient_id,$record->entry_key,'en']))->openUrlInNewTab(),
                     ])
                     ->stickyModalFooter()->modalFooterActionsAlignment('end')->modalCancelActionLabel(__('clinical.close'))
-                    ->modalSubmitAction(false)->modalContent(fn (ClinicalHistoryEntry $record, $livewire) => view('filament.clinical.details', [
-                        'clinical' => app(\App\Services\ClinicalHistoryPresentation::class)->visit(app(ClinicalHistoryReader::class)->details($record, $patient?->id), app()->getLocale())])),
+                    ->modalSubmitAction(false)->modalContent(function (ClinicalHistoryEntry $record) use ($patient) {
+                        $raw = app(ClinicalHistoryReader::class)->details($record, $patient?->id);
+                        $selectedPatient = Patient::findOrFail($record->patient_id);
+                        return view('filament.clinical.details', [
+                            'clinical' => app(\App\Services\ClinicalHistoryPresentation::class)->visit($raw, app()->getLocale()),
+                            'fullHistory' => app(\App\Services\ClinicalFullHistory::class)->visits($selectedPatient),
+                            'historyPatient' => $selectedPatient,
+                        ]);
+                    }),
                 Action::make('clinicalAudit')->label(__('clinical.audit'))->visible(fn (ClinicalHistoryEntry $record) => $record->source === 'clinical' && Gate::allows('audit', ClinicalRecord::findOrFail($record->source_id)))
                     ->icon('heroicon-o-clock')->iconButton()->size('xs')->tooltip('შესწორებების ისტორია')
                     ->modalHeading(__('clinical.audit'))->modalSubmitAction(false)->modalCancelActionLabel(__('clinical.close'))

@@ -11,8 +11,11 @@ final class ClinicalToothNumbers
             if (!is_array($list) || !array_is_list($list) || collect($list)->contains(fn ($v)=>!is_scalar($v) || !preg_match('/^[1-8][1-8]$/D',(string)$v))) return [];
             $value=implode(',',$list);
         }
-        if (!preg_match('/^\s*[1-8][1-8](?:[\s,;|\/]+[1-8][1-8])*\s*$/D', $value ?? '')) return [];
-        return array_values(array_unique(array_filter(preg_split('/\D+/', $value ?? ''), fn ($n) => isset(ClinicalCatalog::teeth()[$n]))));
+        if (!preg_match('/^\s*[1-8]\.?[1-8](?:[\s,;|\/]+[1-8]\.?[1-8])*\s*$/D', $value ?? '')) return [];
+        $tokens = preg_split('/[\s,;|\/]+/', trim($value), -1, PREG_SPLIT_NO_EMPTY);
+        $tokens = array_map(fn ($token) => str_replace('.', '', $token), $tokens);
+        if (collect($tokens)->contains(fn ($tooth) => !isset(ClinicalCatalog::teeth()[$tooth]))) return [];
+        return array_values(array_unique($tokens));
     }
 
     public static function constrainLegacy($query, string $tooth): void

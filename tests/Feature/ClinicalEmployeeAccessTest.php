@@ -34,6 +34,18 @@ test('restricted clinical user sees Israeli data and edits only own records with
  $this->actingAs($this->owner);app(ClinicalAccountManager::class)->save($person,['enabled'=>false,'email'=>'doctor@example.test','password'=>'']);
  $this->actingAs($u->fresh())->get('/clinical-history')->assertForbidden();
 })->with([false,true]);
+test('full patient modal history enforces patient groups and disabled clinical access', function () {
+    $user = app(ClinicalAccountManager::class)->save($this->doctor,['enabled'=>true,'email'=>'full-history@example.test','password'=>'SyntheticPassword42']);
+    $this->actingAs($user);
+    $service = app(\App\Services\ClinicalFullHistory::class);
+    expect($service->visits($this->israel))->toBe([]);
+    expect(fn () => $service->visits($this->clinic))->toThrow(\Illuminate\Auth\Access\AuthorizationException::class);
+    $this->actingAs($this->owner);
+    app(ClinicalAccountManager::class)->save($this->doctor,['enabled'=>false,'email'=>'full-history@example.test','password'=>'']);
+    $this->actingAs($user->fresh());
+    expect(fn () => $service->visits($this->israel))->toThrow(\Illuminate\Auth\Access\AuthorizationException::class);
+});
+
 test('existing ERP employee role is never silently converted',function(){
  $existing=User::factory()->create(['role'=>'administrator']);$e=Employee::create(['first_name'=>'Existing','last_name'=>'Assistant','user_id'=>$existing->id,'position_id'=>EmployeePosition::firstOrCreate(['name'=>'assistant'],['is_active'=>true,'is_technician'=>false])->id]);
  expect(fn()=>app(ClinicalAccountManager::class)->save($e,['enabled'=>true,'email'=>'new@example.test','password'=>'SyntheticPassword42']))->toThrow(\Illuminate\Validation\ValidationException::class);expect($existing->fresh()->role)->toBe('administrator');

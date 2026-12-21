@@ -43,6 +43,14 @@ final class ClinicalHistoryReader
                 'clinicalRecord.procedures.labLinks']);
     }
 
+    public function fullPatientDetails(\App\Models\Patient $patient): array
+    {
+        Gate::authorize('view', $patient);
+        $entries = $this->query($patient->id)->orderByDesc('treatment_date')->orderByDesc('source_id')->orderBy('entry_key')->get();
+        $entries->loadMissing(['clinicalRecord.patient', 'clinicalRecord.modifier:id,name']);
+        return $entries->map(fn ($entry) => $this->presentDetails($entry))->all();
+    }
+
     public function procedureDateExpression(): string
     {
         return DB::connection()->getDriverName() === 'pgsql'

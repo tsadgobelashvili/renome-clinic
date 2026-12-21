@@ -8,7 +8,7 @@
     if ($entry->source === 'clinical' && $entry->clinicalRecord) {
         $clinicalSummary = $entry->clinicalRecord->procedures
             ->filter(fn ($p) => ($p->details['treatment_date'] ?? $entry->clinicalRecord->treatment_date->toDateString()) === $entry->treatment_date->toDateString())
-            ->map(fn ($p) => $entry->treatment_date->format('d.m.Y').' · '.__('clinical.procedures.'.$p->type).' · '.implode(', ', $p->details['teeth'] ?? []).' · '.($p->labLinks->isNotEmpty() ? $p->labLinks->sum('quantity') : ($p->details['quantity'] ?? '')).' '.\App\Support\ClinicalJawQuantities::description($p->details,app()->getLocale()).(in_array($p->type,['denture','implant_denture'],true) ? ' '.__('clinical.jaws.'.($p->details['jaw'] ?? '')) : ''))->join("\n");
+            ->map(fn ($p) => __('clinical.procedures.'.$p->type).' · '.implode(', ', $p->details['teeth'] ?? []).' · '.($p->labLinks->isNotEmpty() ? $p->labLinks->sum('quantity') : ($p->details['quantity'] ?? '')).' '.\App\Support\ClinicalJawQuantities::description($p->details,app()->getLocale()).(in_array($p->type,['denture','implant_denture'],true) ? ' '.__('clinical.jaws.'.($p->details['jaw'] ?? '')) : ''))->join("\n");
     }
 @endphp
 <div style="max-width:32rem;padding:.25rem 0">

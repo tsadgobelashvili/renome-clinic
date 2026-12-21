@@ -424,6 +424,35 @@ test('actor doctor patient and replay identities are protected', function () {
     expect($corrected->doctor_id)->toBe($otherDoctor->id)->and($corrected->audits()->count())->toBe(2);
 });
 
+test('full history modal ignores list filters preserves procedure dates and offers complete bilingual exports', function (string $locale) {
+    app()->setLocale($locale);
+    $writer = app(ClinicalRecordWriter::class);
+    $record = $writer->save(clinicalInput($this->patient,$this->doctor,['procedures'=>[
+        ['direction'=>'surgery','type'=>'extraction','teeth'=>['14'],'treatment_date'=>'2026-12-02'],
+        ['direction'=>'therapy','type'=>'check','treatment_date'=>'2026-12-03'],
+        ['direction'=>'orthopedics','type'=>'zirconia','quantity'=>2,'treatment_date'=>'2026-12-04'],
+    ]]));
+    $anotherDoctor = Doctor::create(['first_name'=>'Second','last_name'=>'Treating Doctor']);
+    $writer->save(clinicalInput($this->patient,$anotherDoctor,['procedures'=>[['direction'=>'therapy','type'=>'cleaning','treatment_date'=>'2026-12-05']]]));
+    $reader = app(ClinicalHistoryReader::class);
+    $entry = $reader->query($this->patient->id)->whereDate('treatment_date','2026-12-02')->sole();
+    $visits = app(\App\Services\ClinicalFullHistory::class)->visits($this->patient);
+    expect(array_column($visits,'date'))->toBe(['05.12.2026','04.12.2026','03.12.2026','02.12.2026'])
+        ->and($visits[0]['doctor'])->toBe($anotherDoctor->full_name);
+    $summary = view('filament.clinical.summary',['getRecord'=>fn ()=>$entry])->render();
+    expect($summary)->not->toContain('02.12.2026');
+    $page = Livewire::test(ClinicalHistory::class)->filterTable('direction','surgery')->mountTableAction('viewClinical',$entry);
+    $html = $page->instance()->getMountedAction()->getModalContent()->render();
+    expect($html)->toContain(__('clinical.view_full_history'), 'data-clinical-full-history','fullHistoryOpen = false','04.12.2026','03.12.2026','02.12.2026')
+        ->not->toContain('total_price','paid_amount','salary');
+    foreach (['ka','en'] as $language) {
+        expect($html)->toContain(e(route('patients.clinical-history.pdf',['patient'=>$this->patient,'language'=>$language,'period'=>'all'])));
+        $document = app(\App\Services\ClinicalHistoryExportService::class)->document($this->patient,['language'=>$language]);
+        expect($document['visits'])->toHaveCount(4);
+    }
+    expect($writer->formData($record)['procedures'][0]['treatment_date'])->toBe('2026-12-02');
+})->with(['ka','en']);
+
 test('selected laboratory assignments remain read only and reload from original records', function (string $locale) {
     app()->setLocale($locale);
     $work = clinicalJob($this->patient, $this->doctor);
