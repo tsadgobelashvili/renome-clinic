@@ -91,9 +91,9 @@
         <div x-show="draft.direction === 'therapy'" class="cw-muted">{{ __('clinical.reconcile_hint') }}</div>
         <label class="cw-check" x-show="draft.direction === 'therapy' && (draft.source_inferred || config.sources.some(s => Number(s.id) === Number(draft.source_visit_item_id) && s.inferred))"><input type="checkbox" x-model="draft.source_confirmed">{{ __('clinical.confirm_source') }}</label>
         <div x-show="isFixation() && draft.lab_links.length" class="cw-table-wrap">
-            <table class="cw-link-table"><thead><tr><th>{{ __('clinical.job') }}</th><th>{{ __('clinical.material') }}</th><th>{{ __('clinical.jaw') }}</th><th>{{ __('clinical.quantity') }}</th><th>{{ __('clinical.notes') }}</th><th>{{ __('clinical.confirmation') }}</th><th></th></tr></thead><tbody>
+            <table class="cw-link-table"><thead><tr><th>{{ __('clinical.patient') }}</th><th>{{ __('clinical.doctor') }}</th><th>{{ __('clinical.material') }}</th><th>{{ __('clinical.jaw') }}</th><th>{{ __('clinical.quantity') }}</th><th>{{ __('clinical.notes') }}</th><th>{{ __('clinical.confirmation') }}</th><th></th></tr></thead><tbody>
                 <template x-for="(link,index) in draft.lab_links" :key="index"><tr>
-                    <td x-text="'#' + link.lab_main_work_id"></td><td><input aria-label="{{ __('clinical.material') }}" x-model="link.material" maxlength="150"></td>
+                    <td x-text="link.patient_name || '—'" style="max-width:180px;overflow-wrap:anywhere"></td><td x-text="link.doctor_name || '—'" style="max-width:180px;overflow-wrap:anywhere"></td><td><input aria-label="{{ __('clinical.material') }}" x-model="link.material" maxlength="150"></td>
                     <td><select aria-label="{{ __('clinical.jaw') }}" x-model="link.jaw"><option value="">—</option><template x-for="(label,key) in config.labels.jaws"><option :value="key" x-show="key !== 'custom'" x-text="label"></option></template></select></td>
                     <td style="width:80px"><input aria-label="{{ __('clinical.quantity') }}" type="number" min="1" max="1000" x-model="link.quantity" @input="if(isCrown()) draft.quantity=draft.lab_links.reduce((n,l)=>n+Number(l.quantity||0),0)"></td>
                     <td><input aria-label="{{ __('clinical.notes') }}" x-model="link.notes" maxlength="5000"></td>

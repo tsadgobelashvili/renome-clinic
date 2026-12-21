@@ -396,6 +396,29 @@ test('actor doctor patient and replay identities are protected', function () {
     expect($corrected->doctor_id)->toBe($otherDoctor->id)->and($corrected->audits()->count())->toBe(2);
 });
 
+test('selected laboratory assignments remain read only and reload from original records', function (string $locale) {
+    app()->setLocale($locale);
+    $work = clinicalJob($this->patient, $this->doctor);
+    $record = app(ClinicalRecordWriter::class)->save(clinicalFixation($this->patient, $this->doctor, $work));
+    $form = app(ClinicalRecordWriter::class)->formData($record);
+    $link = $form['procedures'][0]['lab_links'][0];
+    expect($link['lab_main_work_id'])->toBe($work->id)
+        ->and($link['patient_name'])->toBe($work->labCase->patient_display)
+        ->and($link['doctor_name'])->toBe($work->labCase->doctor_display);
+    $form['procedures'][0]['lab_links'][0]['patient_name'] = 'Forged patient';
+    $form['procedures'][0]['lab_links'][0]['doctor_name'] = 'Forged doctor';
+    $form['notes'] = 'Presentation only';
+    $record = app(ClinicalRecordWriter::class)->save($form, $record->id);
+    $reloaded = app(ClinicalRecordWriter::class)->formData($record)['procedures'][0]['lab_links'][0];
+    expect($reloaded['patient_name'])->toBe($link['patient_name'])->and($reloaded['doctor_name'])->toBe($link['doctor_name']);
+    $page = Livewire::test(ClinicalHistory::class)->mountTableAction('addClinical');
+    view()->share('errors', new \Illuminate\Support\ViewErrorBag);
+    $component = $page->instance();
+    $html = $component->getSchema($component->getMountedActionSchemaName())->toHtml();
+    expect($html)->toContain('link.patient_name', 'link.doctor_name')
+        ->not->toContain("'#' + link.lab_main_work_id", 'x-model="link.patient_name"', 'x-model="link.doctor_name"');
+})->with(['ka', 'en']);
+
 test('workspace offers safe lab prefill and saves edited confirmed clinical values', function () {
     $work = clinicalJob($this->patient, $this->doctor);
     $job = app(ClinicalLaboratory::class)->jobs($this->patient->id)[$work->id];

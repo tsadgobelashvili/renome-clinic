@@ -175,11 +175,15 @@ final class ClinicalRecordWriter
     public function formData(ClinicalRecord $record): array
     {
         Gate::authorize('update', $record);
+        $assignments = LabMainWork::whereIn('id', ClinicalLabLink::whereIn('clinical_procedure_id', $record->procedures()->select('id'))->select('lab_main_work_id'))
+            ->with(['labCase.patient', 'labCase.doctor', 'labCase.assistantEmployee'])->get()->keyBy('id');
         return [...Arr::only($record->getAttributes(), ['patient_id', 'doctor_id', 'direction', 'notes', 'recommendations', 'version', 'request_key']),
             'doctor_id' => $record->treating_doctor_key,
             'treatment_date' => $record->treatment_date->toDateString(),
             'procedures' => $record->procedures()->with('labLinks')->get()->map(fn ($p) => ['_clinical_procedure_id'=>$p->id, 'direction' => $p->direction ?? $record->direction, 'source_visit_item_id' => $p->source_visit_item_id, 'type' => $p->type, ...$p->details, 'treatment_date' => $p->details['treatment_date'] ?? $record->treatment_date->toDateString(),
                 'lab_links' => $p->labLinks->map(fn ($l) => ['lab_main_work_id' => $l->lab_main_work_id, 'quantity' => $l->quantity,
+                    'patient_name' => $assignments->get($l->lab_main_work_id)?->labCase?->patient_display,
+                    'doctor_name' => $assignments->get($l->lab_main_work_id)?->labCase?->doctor_display,
                     ...Arr::only($l->snapshot, ['material', 'jaw', 'notes']), 'confirmed' => true])->all()])->all()];
     }
 

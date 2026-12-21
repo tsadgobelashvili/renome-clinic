@@ -54,7 +54,7 @@
             }
             const quantity = this.remaining(job); this.draft.type = this.suggestedType(job); this.draft.direction = 'orthopedics';
             this.draft.material = job.material; this.draft.quantity = quantity + (this.config.jawQuantities ? this.draft.lab_links.reduce((n,l)=>n+Number(l.quantity||0),0) : 0); this.draft.jaw = job.jaw || ''; this.error = '';
-            this.draft.lab_links.push({lab_main_work_id: job.id, material: job.material, jaw: job.jaw || '', quantity, notes: '', identity_confirmed: identity, confirmed: false});
+            this.draft.lab_links.push({lab_main_work_id: job.id, patient_name: job.patient_name, doctor_name: job.doctor_name, material: job.material, jaw: job.jaw || '', quantity, notes: '', identity_confirmed: identity, confirmed: false});
         },
         sourceChanged() { const source = this.config.sources.find(s => Number(s.id) === Number(this.draft.source_visit_item_id)); if (source) this.draft.teeth = [...source.teeth].map(String); },
         addOverride(tooth) { if (!this.draft.implant_overrides.some(o => o.tooth === tooth)) this.draft.implant_overrides.push({tooth, diameter: this.draft.diameter || '', length: this.draft.length || ''}); },
