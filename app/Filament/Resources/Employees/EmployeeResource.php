@@ -26,6 +26,7 @@ use Filament\Forms\Components\Toggle;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
@@ -97,8 +98,11 @@ class EmployeeResource extends Resource
                 ])
                 ->createOptionUsing(fn (array $data): int => EmployeePosition::create($data)->getKey()),
             Toggle::make('is_active')->label(__('employees.active'))->default(true),
-            Toggle::make('show_in_lab_doctor_list')->label(__('employees.show_in_lab_doctor_list'))->default(false)
-                ->visible(fn (Get $get): bool => filled($get('position_id')) && EmployeePosition::query()->assistant()->whereKey($get('position_id'))->exists()),
+            Group::make([
+                Toggle::make('show_in_lab_doctor_list')->label(__('employees.show_in_lab_doctor_list'))->default(false)
+                    ->visible(fn (Get $get): bool => filled($get('position_id')) && EmployeePosition::query()->assistant()->whereKey($get('position_id'))->exists()),
+                Toggle::make('show_in_clinical_doctor_list')->label(__('employees.show_in_clinical_doctor_list'))->default(false),
+            ])->columns(1),
             Select::make('user_id')->label(__('employees.linked_user'))->relationship('user', 'name')
                 ->searchable()->preload()->native(false)->unique(ignoreRecord: true),
             Section::make(__('employees.salary.title'))->compact()->columns(3)->columnSpanFull()

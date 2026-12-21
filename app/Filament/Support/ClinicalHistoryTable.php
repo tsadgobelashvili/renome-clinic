@@ -3,7 +3,6 @@ namespace App\Filament\Support;
 
 use App\Models\ClinicalHistoryEntry;
 use App\Models\ClinicalRecord;
-use App\Models\Doctor;
 use App\Models\Patient;
 use App\Models\User;
 use App\Services\ClinicalHistoryReader;
@@ -30,7 +29,7 @@ final class ClinicalHistoryTable
                 TextColumn::make('treatment_date')->label(__('clinical.date'))->date('d.m.Y')->sortable(),
                 TextColumn::make('patient.full_name')->label(__('clinical.patient'))->visible($patient === null)
                     ->searchable(query: fn ($query, string $search) => $query->whereHas('patient', fn ($q) => $q->searchForClinic($search))),
-                TextColumn::make('doctor.full_name')->label(__('clinical.doctor')),
+                TextColumn::make('treating_doctor.full_name')->label(__('clinical.doctor')),
                 TextColumn::make('direction')->label(__('clinical.direction'))->formatStateUsing(fn ($state) => __('clinical.directions.'.$state))->badge(),
                 ViewColumn::make('summary')->label(__('clinical.performed'))->view('filament.clinical.summary'),
                 TextColumn::make('author.name')->label(__('clinical.author'))->placeholder(__('clinical.not_recorded')),
@@ -40,7 +39,9 @@ final class ClinicalHistoryTable
                     ->query(fn ($query, array $data, $livewire) => $query->when(\App\Support\AllTimeSearch::date($data, 'from', $livewire), fn ($q, $date) => $q->where('treatment_date', '>=', $date))
                         ->when(\App\Support\AllTimeSearch::date($data, 'until', $livewire), fn ($q, $date) => $q->where('treatment_date', '<=', $date))),
                 SelectFilter::make('doctor_id')->label(__('clinical.doctor'))->searchable()
-                    ->options(fn () => Doctor::orderBy('first_name')->get(['id', 'first_name', 'last_name'])->mapWithKeys(fn ($d) => [$d->id => $d->full_name])->all()),
+                    ->options(fn () => \App\Support\ClinicalDoctorOptions::options(true))
+                    ->query(fn ($query, array $data) => $query->when($data['value'] ?? null, fn ($query, $value) => str_starts_with((string) $value, 'employee:')
+                        ? $query->where('treating_employee_id', (int) substr($value, 9)) : $query->where('doctor_id', $value))),
                 SelectFilter::make('direction')->label(__('clinical.direction'))->options(ClinicalCatalog::directions())
                     ->query(fn ($query, array $data, $livewire) => $query->when($data['value'] ?? null, fn ($q, $direction) => $q->where(fn ($q) => $q
                         ->where(fn ($v) => $v->where('source', 'visit')->where('direction', $direction))

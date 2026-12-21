@@ -17,8 +17,8 @@ final class ClinicalHistoryReader
         $date = $this->procedureDateExpression();
         $clinical = DB::table('clinical_records as c')->join('clinical_procedures as cp','cp.clinical_record_id','=','c.id')
             ->selectRaw("'clinical-' || CAST(c.id AS VARCHAR) || CASE WHEN {$date} = SUBSTR(CAST(c.treatment_date AS VARCHAR),1,10) THEN '' ELSE '-' || {$date} END AS entry_key,
-            c.id AS source_id, 'clinical' AS source, c.patient_id, c.doctor_id, {$date} AS treatment_date, c.direction, c.summary, c.created_by")
-            ->groupBy('c.id','c.patient_id','c.doctor_id','c.treatment_date','c.direction','c.summary','c.created_by')->groupByRaw($date);
+            c.id AS source_id, 'clinical' AS source, c.patient_id, c.doctor_id, c.treating_employee_id, {$date} AS treatment_date, c.direction, c.summary, c.created_by")
+            ->groupBy('c.id','c.patient_id','c.doctor_id','c.treating_employee_id','c.treatment_date','c.direction','c.summary','c.created_by')->groupByRaw($date);
         if ($tooth) { $clinical->whereJsonContains('cp.details->teeth', $tooth); }
         $therapy = DB::table('visits as v')->whereNull('v.cancelled_at')->where('v.visit_type', 'treatment')
             ->whereDate('v.visit_date', '<=', today()->toDateString())
@@ -33,12 +33,12 @@ final class ClinicalHistoryReader
         $summary = $this->therapyItems(DB::table('visit_treatment_cases as i'), true, $tooth)->leftJoin('treatment_cases as tc', 'tc.id', '=', 'i.treatment_case_id')
             ->whereColumn('i.visit_id', 'v.id')->selectRaw("{$aggregate}(COALESCE(tc.name, i.custom_service_name, '') || ' ×' || CAST(i.quantity AS VARCHAR), ', ')");
         $therapy->selectRaw("'visit-' || CAST(v.id AS VARCHAR) AS entry_key, v.id AS source_id, 'visit' AS source,
-            v.patient_id, v.doctor_id, SUBSTR(CAST(v.visit_date AS VARCHAR),1,10) AS treatment_date, 'therapy' AS direction")
+            v.patient_id, v.doctor_id, NULL AS treating_employee_id, SUBSTR(CAST(v.visit_date AS VARCHAR),1,10) AS treatment_date, 'therapy' AS direction")
             ->selectSub($summary, 'summary')->selectRaw('NULL AS created_by');
         return ClinicalHistoryEntry::query()->fromSub($clinical->unionAll($therapy), 'clinical_history')
             ->when(auth()->user()?->isClinicalUser(),fn($q)=>$q->whereIn('patient_id',\App\Models\Patient::query()->select('id')))
             ->when($patientId, fn ($q) => $q->where('patient_id', $patientId))
-            ->with(['patient:id,first_name,last_name,patient_number', 'doctor:id,first_name,last_name,first_name_en,last_name_en', 'author:id,name',
+            ->with(['treatingEmployee:id,first_name,last_name', 'patient:id,first_name,last_name,patient_number', 'doctor:id,first_name,last_name,first_name_en,last_name_en', 'author:id,name',
                 'clinicalRecord.procedures' => fn ($q) => $q->when($tooth, fn ($q) => $q->whereJsonContains('details->teeth', $tooth)),
                 'clinicalRecord.procedures.labLinks']);
     }
@@ -84,7 +84,7 @@ final class ClinicalHistoryReader
     private function presentDetails(ClinicalHistoryEntry $entry, ?string $tooth = null, bool $includeAudit = false): array
     {
         $base = ['date' => $entry->treatment_date->format('d.m.Y'), 'patient' => $entry->patient->full_name,
-            'doctor' => $entry->doctor?->full_name, 'direction' => __('clinical.directions.'.$entry->direction),
+            'doctor' => $entry->treating_doctor?->full_name, 'direction' => __('clinical.directions.'.$entry->direction),
             'author' => $entry->author?->name ?? __('clinical.not_recorded'), 'source' => $entry->source];
         if ($entry->source === 'clinical') {
             $record = $entry->clinicalRecord;

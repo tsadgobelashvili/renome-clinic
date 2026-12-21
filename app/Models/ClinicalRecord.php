@@ -19,6 +19,9 @@ class ClinicalRecord extends Model
     }
     public function patient(): BelongsTo { return $this->belongsTo(Patient::class); }
     public function doctor(): BelongsTo { return $this->belongsTo(Doctor::class); }
+    public function treatingEmployee(): BelongsTo { return $this->belongsTo(Employee::class, 'treating_employee_id'); }
+    public function getTreatingDoctorAttribute(): Doctor|Employee|null { return $this->treating_employee_id ? $this->treatingEmployee : $this->doctor; }
+    public function getTreatingDoctorKeyAttribute(): int|string|null { return $this->treating_employee_id ? 'employee:'.$this->treating_employee_id : $this->doctor_id; }
     public function author(): BelongsTo { return $this->belongsTo(User::class, 'created_by'); }
     public function modifier(): BelongsTo { return $this->belongsTo(User::class, 'updated_by'); }
     public function procedures(): HasMany { return $this->hasMany(ClinicalProcedure::class)->orderBy('sort_order')->orderBy('id'); }

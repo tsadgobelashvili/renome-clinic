@@ -12,8 +12,8 @@ final class ClinicalPatientExport
         $patient=$patient->fresh();
         $contexts=[];$texts=[];$doctors=[];
         foreach(app(ClinicalExportSelection::class)->entries($patient,$keys)->reverse() as $entry){
-            if(!isset($doctors[$entry->doctor_id]))$doctors[$entry->doctor_id]=[...($entry->doctor?app(ClinicalExportNames::class)->resolve($entry->doctor,true):['name'=>'','ready'=>false]),'original'=>$entry->doctor?->full_name??'—'];
-            $context=app(ClinicalRecordExport::class)->context($patient,$entry->entry_key,$doctors[$entry->doctor_id]);
+            if(!isset($doctors[$entry->treating_doctor_key]))$doctors[$entry->treating_doctor_key]=[...($entry->treating_doctor?app(ClinicalExportNames::class)->resolve($entry->treating_doctor,true):['name'=>'','ready'=>false]),'original'=>$entry->treating_doctor?->full_name??'—'];
+            $context=app(ClinicalRecordExport::class)->context($patient,$entry->entry_key,$doctors[$entry->treating_doctor_key]);
             $contexts[$entry->entry_key]=$context;$texts+=$context['texts'];
         }
         $names=app(ClinicalExportNames::class)->resolve($patient);

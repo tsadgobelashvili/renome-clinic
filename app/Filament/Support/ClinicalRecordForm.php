@@ -2,7 +2,6 @@
 namespace App\Filament\Support;
 
 use App\Models\ClinicalOption;
-use App\Models\Doctor;
 use App\Models\Patient;
 use App\Models\TreatmentCase;
 use App\Services\ClinicalLaboratory;
@@ -53,9 +52,9 @@ final class ClinicalRecordForm
                 Select::make('doctor_id')->label(__('clinical.doctor'))->required()->searchable()->native(false)->live()
                     ->afterStateUpdated(function (Set $set): void { $set('lab_page',1); $set('lab_manual',false); })
                     ->validationMessages(['required' => __('clinical.validation.doctor')])
-                    ->getOptionLabelUsing(fn ($value) => Doctor::select(['id', 'first_name', 'last_name'])->find($value)?->full_name)
+                    ->getOptionLabelUsing(fn ($value) => \App\Support\ClinicalDoctorOptions::label($value))
                     ->disabled($recordId !== null && ! auth()->user()?->isOwner() && !auth()->user()?->isClinicalUser())->dehydrated()
-                    ->options(fn () => Doctor::orderBy('first_name')->get(['id', 'first_name', 'last_name'])->mapWithKeys(fn ($d) => [$d->id => $d->full_name])->all()),
+                    ->options(fn () => \App\Support\ClinicalDoctorOptions::options(false, $recordId)),
                 DatePicker::make('treatment_date')->label(__('clinical.date'))->default(today())->live()->native(false)->displayFormat('d.m.Y')->maxDate(fn () => today()->endOfDay())->required()
                     ->validationMessages(['required' => __('clinical.validation.date'), 'date' => __('clinical.validation.invalid'), 'before_or_equal' => __('clinical.validation.invalid')]),
             ])->columnSpanFull(),

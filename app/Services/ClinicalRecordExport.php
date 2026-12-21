@@ -36,9 +36,9 @@ final class ClinicalRecordExport
             }
         }
         $patientNames=app(ClinicalExportNames::class)->resolve($patient);$patientName=$patientNames['name'];
-        $doctor = $entry->doctor;
+        $doctor = $entry->treating_doctor;
         $doctorNames??=$doctor?app(ClinicalExportNames::class)->resolve($doctor,true):['name'=>'','ready'=>false];$doctorName=$doctorNames['name'];
-        return compact('raw','texts','patientName','doctorName') + ['doctorId'=>$doctor?->id,'ready'=>$patientNames['ready']&&$doctorNames['ready']&&!$texts,'fingerprint'=>hash('sha256',json_encode([$raw,$patient->getRawOriginal(),$doctor?->getRawOriginal()], JSON_THROW_ON_ERROR))];
+        return compact('raw','texts','patientName','doctorName') + ['doctorId'=>$entry->treating_doctor_key,'ready'=>$patientNames['ready']&&$doctorNames['ready']&&!$texts,'fingerprint'=>hash('sha256',json_encode([$raw,$patient->getRawOriginal(),$doctor?->getRawOriginal()], JSON_THROW_ON_ERROR))];
     }
 
     public function document(Patient $patient, string $key, string $language, array $input = []): array

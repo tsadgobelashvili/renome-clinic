@@ -22,6 +22,7 @@ final class ClinicalCorrectionPresentation
         $fields=[];
         foreach(['patient_id'=>['პაციენტი',\App\Models\Patient::class],'doctor_id'=>['ექიმი',\App\Models\Doctor::class]] as $key=>[$label,$model])
             if(isset($data[$key]))$fields[$label]=$model::find($data[$key])?->full_name??'არ არის ხელმისაწვდომი';
+        if(isset($data['treating_employee_id'])) $fields[__('clinical.doctor', [], 'ka')] = \App\Models\Employee::find($data['treating_employee_id'])?->full_name ?? '—';
         foreach(['treatment_date'=>'თარიღი','notes'=>'კლინიკური შენიშვნები','recommendations'=>'შემდგომი რეკომენდაციები'] as $key=>$label)
             if(filled($data[$key]??null))$fields[$label]=$key==='treatment_date'?\Carbon\Carbon::parse($data[$key])->format('d.m.Y'):(string)$data[$key];
         foreach($data['procedures']??[] as $index=>$p){

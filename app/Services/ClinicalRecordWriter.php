@@ -19,8 +19,12 @@ final class ClinicalRecordWriter
     public function save(array $input, ?int $recordId = null): ClinicalRecord
     {
         Gate::authorize($recordId ? 'update' : 'create', $recordId ? ClinicalRecord::findOrFail($recordId) : ClinicalRecord::class);
+        // The selector keeps doctor IDs unchanged and namespaces employee identities.
+        $selection = $input['doctor_id'] ?? null;
+        $employeeId = is_string($selection) && preg_match('/^employee:([1-9][0-9]*)$/D', $selection, $match) ? (int) $match[1] : null;
+        if ($employeeId) $input['doctor_id'] = null;
         $data = \App\Support\ClinicalValidation::make($input, [
-            'patient_id' => 'required|integer|exists:patients,id', 'doctor_id' => 'required|integer|exists:doctors,id',
+            'patient_id' => 'required|integer|exists:patients,id', 'doctor_id' => ($employeeId ? 'nullable' : 'required').'|integer|exists:doctors,id',
             'treatment_date' => 'required|date_format:Y-m-d|before_or_equal:today',
             'direction' => ['nullable', Rule::in([...array_keys(ClinicalCatalog::PROCEDURES), 'mixed'])],
             'notes' => 'nullable|string|max:10000', 'recommendations' => 'nullable|string|max:5000',
@@ -30,16 +34,24 @@ final class ClinicalRecordWriter
         ])->validated();
         $data['patient_id'] = (int) $data['patient_id'];
         Gate::authorize('view',Patient::findOrFail($data['patient_id']));
-        $data['doctor_id'] = (int) $data['doctor_id'];
+        $data['doctor_id'] = $employeeId ? null : (int) $data['doctor_id'];
+        $data['treating_employee_id'] = $employeeId;
         foreach (['notes', 'recommendations'] as $field) { $data[$field] = filled($data[$field] ?? null) ? trim($data[$field]) : null; }
         return DB::transaction(function () use ($data, $recordId): ClinicalRecord {
             // Serialize duplicate submissions and all corrections for one patient.
             Patient::whereKey($data['patient_id'])->lockForUpdate()->firstOrFail();
             $record = $recordId ? ClinicalRecord::lockForUpdate()->findOrFail($recordId) : null;
+            if ($data['treating_employee_id']) {
+                $employee = \App\Models\Employee::whereKey($data['treating_employee_id'])->lockForUpdate()->first();
+                $retained = $record && (int) $record->treating_employee_id === $data['treating_employee_id'];
+                if (! $employee || (! $retained && (! $employee->is_active || ! $employee->show_in_clinical_doctor_list))) {
+                    $this->reject('doctor_id', 'invalid');
+                }
+            }
             if ($record) {
                 Gate::authorize('update', $record);
                 if ((int) $record->patient_id !== (int) $data['patient_id']
-                    || (! auth()->user()->isOwner() && !auth()->user()->isClinicalUser() && (int) $record->doctor_id !== (int) $data['doctor_id'])) {
+                    || (! auth()->user()->isOwner() && !auth()->user()->isClinicalUser() && ((int) $record->doctor_id !== (int) $data['doctor_id'] || (int) $record->treating_employee_id !== (int) $data['treating_employee_id']))) {
                     $this->reject('doctor_id', 'identity_locked');
                 }
                 if ($record->version !== (int) $data['version']) { $this->reject('version', 'conflict'); }
@@ -47,6 +59,7 @@ final class ClinicalRecordWriter
             $before = $record ? $this->snapshot($record) : null;
             $procedures = $this->normalize($data, $record);
             $content = [...Arr::only($data, ['patient_id', 'doctor_id', 'treatment_date', 'direction', 'notes', 'recommendations']), 'procedures' => $procedures];
+            if ($data['treating_employee_id']) $content['treating_employee_id'] = $data['treating_employee_id'];
             $directions = array_values(array_unique(array_column($procedures, 'direction')));
             $content['direction'] = count($directions) === 1 ? $directions[0] : 'mixed';
             $content['summary'] = $this->summary($procedures);
@@ -133,7 +146,7 @@ final class ClinicalRecordWriter
             if ($record) {
                 ClinicalLabLink::whereIn('clinical_procedure_id', $record->procedures()->select('id'))->delete();
                 $record->procedures()->delete();
-                $record->fill(Arr::except($content, ['procedures']))->forceFill(['updated_by' => auth()->id(),
+                $record->fill([...Arr::except($content, ['procedures']), 'treating_employee_id' => $data['treating_employee_id']])->forceFill(['updated_by' => auth()->id(),
                     'version' => $record->version + 1, 'content_fingerprint' => $fingerprint])->save();
             } else {
                 $record = ClinicalRecord::create([...Arr::except($content, ['procedures']), 'created_by' => auth()->id(),
@@ -163,6 +176,7 @@ final class ClinicalRecordWriter
     {
         Gate::authorize('update', $record);
         return [...Arr::only($record->getAttributes(), ['patient_id', 'doctor_id', 'direction', 'notes', 'recommendations', 'version', 'request_key']),
+            'doctor_id' => $record->treating_doctor_key,
             'treatment_date' => $record->treatment_date->toDateString(),
             'procedures' => $record->procedures()->with('labLinks')->get()->map(fn ($p) => ['_clinical_procedure_id'=>$p->id, 'direction' => $p->direction ?? $record->direction, 'source_visit_item_id' => $p->source_visit_item_id, 'type' => $p->type, ...$p->details, 'treatment_date' => $p->details['treatment_date'] ?? $record->treatment_date->toDateString(),
                 'lab_links' => $p->labLinks->map(fn ($l) => ['lab_main_work_id' => $l->lab_main_work_id, 'quantity' => $l->quantity,
@@ -171,7 +185,7 @@ final class ClinicalRecordWriter
 
     private function snapshot(ClinicalRecord $record): array
     {
-        return [...Arr::only($record->getAttributes(), ['id', 'patient_id', 'doctor_id', 'direction', 'notes', 'recommendations', 'created_by', 'updated_by', 'version', 'created_at', 'updated_at']),
+        return [...Arr::only($record->getAttributes(), ['id', 'patient_id', 'doctor_id', 'treating_employee_id', 'direction', 'notes', 'recommendations', 'created_by', 'updated_by', 'version', 'created_at', 'updated_at']),
             'treatment_date' => $record->treatment_date->toDateString(),
             'procedures' => $record->procedures()->with('labLinks')->get()->map(fn ($p) => ['direction' => $p->direction ?? $record->direction, 'source_visit_item_id' => $p->source_visit_item_id, 'type' => $p->type, 'details' => $p->details,
                 'lab_links' => $p->labLinks->map->only(['lab_main_work_id', 'stage', 'quantity', 'snapshot'])->all()])->all()];

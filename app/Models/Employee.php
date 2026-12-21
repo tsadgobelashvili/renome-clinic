@@ -32,11 +32,11 @@ class Employee extends Model
         return $options;
     }
 
-    protected $fillable = ['show_in_lab_doctor_list', 'first_name', 'last_name', 'birth_date', 'personal_id', 'phone', 'position_id', 'is_active', 'user_id', 'salary_type', 'salary_active', 'salary_effective_from', 'monthly_salary_gel', 'salary_payment_schedule', 'salary_payout_day', 'salary_main_technician', 'salary_modeler', 'salary_milling_eligible', 'salary_abutment_eligible', 'salary_balk_eligible'];
+    protected $fillable = ['show_in_clinical_doctor_list', 'show_in_lab_doctor_list', 'first_name', 'last_name', 'birth_date', 'personal_id', 'phone', 'position_id', 'is_active', 'user_id', 'salary_type', 'salary_active', 'salary_effective_from', 'monthly_salary_gel', 'salary_payment_schedule', 'salary_payout_day', 'salary_main_technician', 'salary_modeler', 'salary_milling_eligible', 'salary_abutment_eligible', 'salary_balk_eligible'];
 
     protected function casts(): array
     {
-        return ['show_in_lab_doctor_list' => 'boolean', 'birth_date' => 'date', 'is_active' => 'boolean', 'salary_active' => 'boolean', 'salary_effective_from' => 'date', 'monthly_salary_gel' => 'decimal:2', 'salary_payout_day' => 'integer', ...array_fill_keys(array_keys(self::salaryRoles()), 'boolean')];
+        return ['show_in_clinical_doctor_list' => 'boolean', 'show_in_lab_doctor_list' => 'boolean', 'birth_date' => 'date', 'is_active' => 'boolean', 'salary_active' => 'boolean', 'salary_effective_from' => 'date', 'monthly_salary_gel' => 'decimal:2', 'salary_payout_day' => 'integer', ...array_fill_keys(array_keys(self::salaryRoles()), 'boolean')];
     }
 
     public static function salaryRoles(): array
@@ -49,6 +49,11 @@ class Employee extends Model
     {
         return $query->where('is_active', true)->where('show_in_lab_doctor_list', true)
             ->whereHas('position', fn (Builder $position): Builder => $position->assistant());
+    }
+
+    public function clinicalRecords(): HasMany
+    {
+        return $this->hasMany(ClinicalRecord::class, 'treating_employee_id');
     }
 
     public function assistantLabCases(): HasMany
@@ -68,7 +73,7 @@ class Employee extends Model
         });
 
         static::deleting(function (Employee $employee): void {
-            if ($employee->advances()->exists() || $employee->assistantLabCases()->exists() || $employee->additionalLabWorks()->exists() || $employee->mainLabWorks()->exists() || $employee->salarySettlements()->exists() || $employee->payrollEntries()->exists()) {
+            if ($employee->clinicalRecords()->exists() || $employee->advances()->exists() || $employee->assistantLabCases()->exists() || $employee->additionalLabWorks()->exists() || $employee->mainLabWorks()->exists() || $employee->salarySettlements()->exists() || $employee->payrollEntries()->exists()) {
                 throw ValidationException::withMessages([
                     'employee' => __('employees.delete_blocked'),
                 ]);
