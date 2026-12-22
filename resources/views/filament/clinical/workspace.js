@@ -1,15 +1,16 @@
-(function (state, config, backup = null, selectDoctor = null) {
+(function (state, config, backup = null, selectDoctor = null, syncPending = null) {
     return {
         rows: state, config, draftBackup: backup, labSearch: '', labPage: 1, draft: {}, editing: null, error: '', dirty: false,
         init() {
             this.rows = Object.values(this.rows || []).map(row => ({...row, _clinical_key: row._clinical_key || this.rowKey()}));
             if (this.draftBackup?.direction) {
-                this.draft = JSON.parse(JSON.stringify(this.draftBackup)); this.dirty = !!config.draftPending;
+                this.draft = JSON.parse(JSON.stringify(this.draftBackup));
                 const index = this.rows.findIndex(row => row._clinical_key === this.draft._clinical_key);
                 this.editing = index >= 0 ? index : null;
             }
             else this.reset();
-            this.$watch('draft', () => { this.dirty = true; this.draftBackup = JSON.parse(JSON.stringify(this.draft)); });
+            this.syncDraft();
+            this.$watch('draft', () => this.syncDraft());
             this.$watch('draft.upper_quantity', () => this.jawQuantitiesChanged());
             this.$watch('draft.lower_quantity', () => this.jawQuantitiesChanged());
         },
@@ -19,7 +20,29 @@
             this.draft.treatment_date = /^\d{2}\.\d{2}\.\d{4}$/.test(text) ? text.split('.').reverse().join('-') : text;
         },
         rowKey() { return 'clinical-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2); },
-        reset(direction = 'surgery') { this.draft = {direction, type: '', treatment_date: this.config.treatmentDate || '', _default_date: this.config.treatmentDate || '', teeth: [], lab_links: [], implant_overrides: [], notes: ''}; this.editing = null; this.error = ''; this.$nextTick(() => this.dirty = false); },
+        draftState(row, fresh = false) {
+            const normalize = value => {
+                if (Array.isArray(value)) return value.map(normalize).filter(v => v !== null);
+                if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value).sort().filter(k => !k.startsWith('_')).map(k => [k,normalize(value[k])]).filter(([,v]) => v !== null && !(typeof v === 'object' && Object.keys(v).length === 0)));
+                return value === undefined || value === null || value === false || String(value).trim() === '' || value === 0 ? null : String(value).trim();
+            };
+            const value = {...row};
+            delete value.date_entry; delete value.date_explicit;
+            if (!value.tooth_entry_invalid) delete value.tooth_entry;
+            if (fresh) {
+                delete value.direction;
+                if (!row.date_explicit || row.treatment_date === this.config.treatmentDate) delete value.treatment_date;
+            }
+            return JSON.stringify(normalize(value));
+        },
+        syncDraft() {
+            this.dirty = this.editing === null
+                ? this.draftState(this.draft, true) !== '{}'
+                : this.draftState(this.draft) !== this.draftState(this.rows[this.editing]);
+            this.draftBackup = this.dirty || this.editing !== null ? JSON.parse(JSON.stringify(this.draft)) : null;
+            if (syncPending) syncPending(this.dirty, this.draftBackup);
+        },
+        reset(direction = 'surgery') { this.editing = null; this.draft = {direction, type: '', treatment_date: this.config.treatmentDate || '', _default_date: this.config.treatmentDate || '', teeth: [], lab_links: [], implant_overrides: [], notes: ''}; this.error = ''; this.syncDraft(); this.$nextTick(() => this.syncDraft()); },
         changeDirection(direction) { this.draft.direction = direction; this.draft.type = ''; this.error = ''; if(this.config.jawQuantities){for(const key of ['upper_quantity','lower_quantity','quantity','jaw_mode','_clinical_jaw_state','_clinical_had_jaws','_clinical_manual_quantity'])delete this.draft[key];} },
         visibleDirections() { return this.config.directions || {}; },
         availableProcedures() { const all=this.config.procedures?.[this.draft.direction] || {}; if(this.draft.direction !== 'orthopedics')return all; const allowed=['zirconia','temporary_crown','denture','implant_denture']; if(this.editing !== null)allowed.push(this.draft.type); return Object.fromEntries(Object.entries(all).filter(([k])=>allowed.includes(k))); },
@@ -118,7 +141,7 @@
             if (this.editing === null) this.rows = [...this.rows,row]; else this.rows = this.rows.map((r,i) => i === this.editing ? row : r);
             const direction = row.direction; this.reset(direction);
         },
-        edit(index) { if (this.dirty && !confirm(this.config.labels.discard_draft)) return; this.draft = JSON.parse(JSON.stringify(this.rows[index])); this.draft.teeth = (this.draft.teeth || []).map(String); this.draft.lab_links ||= []; this.draft.implant_overrides ||= []; this.draft._clinical_jaw_state=JSON.stringify([this.draft.upper_quantity || '',this.draft.lower_quantity || '']);this.draft._clinical_had_jaws=this.hasJawQuantities(); this.editing = index; this.$nextTick(() => this.dirty = false); },
+        edit(index) { if (this.dirty && !confirm(this.config.labels.discard_draft)) return; this.editing = index; this.draft = JSON.parse(JSON.stringify(this.rows[index])); this.draft.teeth = (this.draft.teeth || []).map(String); this.draft.lab_links ||= []; this.draft.implant_overrides ||= []; this.draft._clinical_jaw_state=JSON.stringify([this.draft.upper_quantity || '',this.draft.lower_quantity || '']);this.draft._clinical_had_jaws=this.hasJawQuantities(); this.syncDraft(); this.$nextTick(() => this.syncDraft()); },
         remove(index) { if (confirm(this.config.labels.remove_procedure)) { this.rows = this.rows.filter((r,i) => i !== index); if (this.editing === index) this.reset(); else if (this.editing > index) this.editing--; } },
         date(value) { return value ? value.slice(0,10).split('-').reverse().join('.') : '—'; },
         location(row) { return (row.teeth || []).join(', ') || this.config.labels.jaws[row.jaw] || this.config.labels.sides[row.side] || row.location || [...new Set((row.lab_links || []).map(l => this.config.labels.jaws[l.jaw]).filter(Boolean))].join(', ') || '—'; },
