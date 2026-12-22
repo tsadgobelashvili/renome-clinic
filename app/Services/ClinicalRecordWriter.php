@@ -202,7 +202,7 @@ final class ClinicalRecordWriter
     private function normalize(array $data, ?ClinicalRecord $record): array
     {
         $rows = [];
-        foreach (array_values($data['procedures']) as $input) {
+        foreach (array_values($data['procedures']) as $procedureIndex => $input) {
             $linkInput = \App\Support\ClinicalValidation::make($input, ['lab_links' => 'nullable|array|max:20', 'lab_links.*' => 'array'])->validate();
             $type = $input['type'] ?? '';
             $direction = $input['direction'] ?? $data['direction'] ?? null;
@@ -246,7 +246,13 @@ final class ClinicalRecordWriter
             }
             $sourceIds = \App\Support\ClinicalValidation::make($input, ['source_visit_item_id' => 'nullable|integer|min:1', 'catalog_treatment_case_id' => 'nullable|integer|min:1'])->validate();
             if (! empty($sourceIds['source_visit_item_id']) && $direction !== 'therapy') { $this->reject('procedures', 'therapy_link_invalid'); }
-            $details = \App\Support\ClinicalValidation::make($input, $rules)->validate();
+            try {
+                $details = \App\Support\ClinicalValidation::make($input, $rules)->validate();
+            } catch (ValidationException $exception) {
+                throw ValidationException::withMessages(collect($exception->errors())->mapWithKeys(fn ($messages, $field) => [$field => array_map(
+                    fn ($message) => __('clinical.procedure').' '.($procedureIndex + 1).' ('.__('clinical.procedures.'.$type).') — '.__('clinical.'.$field).': '.$message,
+                    $messages)])->all());
+            }
             if (! empty($sourceIds['catalog_treatment_case_id'])) {
                 $catalog = \App\Models\TreatmentCase::whereKey($sourceIds['catalog_treatment_case_id'])->where('category', 'therapy')->first();
                 if ($direction !== 'therapy' || ! $catalog) { $this->reject('procedures', 'therapy_link_invalid'); }

@@ -26,7 +26,7 @@ const delay=ms=>new Promise(r=>setTimeout(r,ms));
         await action("e.draft.type='implantation';e.procedureChanged();e.toggleTooth('11');");
         assert.equal((await state()).dirty,true);
         await action('e.commit();');assert.equal((await state()).dirty,false);
-        await action("e.draft.type='implant_removal';e.procedureChanged();e.toggleTooth('21');e.draft.quantity=1;");
+        await action("e.draft.type='implant_removal';e.procedureChanged();e.toggleTooth('21');");
         const immediate=await evaluate(`(()=>{const e=Alpine.$data(document.querySelector('.clinical-workspace'));e.commit();return previewWire.values['mountedActions.0.data.clinical_draft_pending']})()`);
         assert.equal(immediate,false,'Save immediately after Add must receive a clean pending flag');
         await delay(120);

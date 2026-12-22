@@ -76,7 +76,7 @@
             this.error = ''; this.draft.teeth = [...new Set(teeth)]; this.syncToothQuantity();
         },
         syncToothQuantity() {
-            if (['extraction','filling','root_canal','restoration'].includes(this.draft.type)) this.draft.quantity = this.draft.teeth.length;
+            if (['extraction','filling','root_canal','restoration','implant_removal'].includes(this.draft.type)) this.draft.quantity = this.draft.teeth.length;
             this.syncImplantQuantity();
         },
         clearToothEntry() { delete this.draft.tooth_entry; delete this.draft.tooth_entry_invalid; },
@@ -117,7 +117,7 @@
                 const top=this.draft.teeth.filter(t=>Number(t)<30).length, bottom=this.draft.teeth.length-top;
                 if((this.draft.upper_quantity!==undefined && this.draft.upper_quantity!==null && this.draft.upper_quantity!=='' && (!Number.isInteger(u)||u<1)) || (this.draft.lower_quantity!==undefined && this.draft.lower_quantity!==null && this.draft.lower_quantity!=='' && (!Number.isInteger(l)||l<1)) || (!Number.isInteger(q)||q<1) || u+l>q || !this.isDenture() && Math.max(u,top)+Math.max(l,bottom)>q || (u||l) && (top>u && (this.draft.type==='implantation'||u) || bottom>l && (this.draft.type==='implantation'||l)) || this.isDenture() && !['upper','lower','both'].includes(this.draft.jaw)) {this.error=this.config.labels.jaw_quantity_invalid;return;}
             }
-            if (this.draft.type === 'implantation') {
+            if (['implantation','implant_removal'].includes(this.draft.type)) {
                 if ((this.draft.quantity === undefined || this.draft.quantity === '') && this.draft.teeth.length) this.draft.quantity = this.draft.teeth.length;
                 if (!Number.isInteger(Number(this.draft.quantity)) || Number(this.draft.quantity) < 1 || Number(this.draft.quantity) > 100) { this.error = this.config.labels.validation.invalid; return; }
             }

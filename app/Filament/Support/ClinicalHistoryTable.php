@@ -62,9 +62,9 @@ final class ClinicalHistoryTable
                     ->stickyModalFooter()->modalFooterActionsAlignment('end')->modalAutofocus(false)->closeModalByClickingAway(false)->closeModalByEscaping(false)->modalCloseButton(false)
                     ->modalCancelAction(fn ($action) => $action->extraAttributes(['x-on:click.capture' => "if (!confirm('".__('clinical.discard_record')."')) { event.preventDefault(); event.stopImmediatePropagation(); }"]))
                     ->beforeFormValidated(fn ($livewire) => self::assertDraftAdded($livewire))
-                    ->action(function (array $data) use ($patient): void {
+                    ->action(function (array $data, $livewire) use ($patient): void {
                         if ($patient) { $data['patient_id'] = $patient->id; }
-                        app(ClinicalRecordWriter::class)->save($data);
+                        self::saveValidated($livewire, $data);
                         Notification::make()->success()->title(__('clinical.saved'))->send();
                     }),
             ])->recordUrl(null)->recordAction('viewClinical')->recordActions([
@@ -107,15 +107,15 @@ final class ClinicalHistoryTable
                     ->stickyModalFooter()->modalFooterActionsAlignment('end')->modalAutofocus(false)->closeModalByClickingAway(false)->closeModalByEscaping(false)->modalCloseButton(false)
                     ->modalCancelAction(fn ($action) => $action->extraAttributes(['x-on:click.capture' => "if (!confirm('".__('clinical.discard_record')."')) { event.preventDefault(); event.stopImmediatePropagation(); }"]))
                     ->beforeFormValidated(fn ($livewire) => self::assertDraftAdded($livewire))
-                    ->action(function (array $data, ClinicalHistoryEntry $record) use ($patient): void {
+                    ->action(function (array $data, ClinicalHistoryEntry $record, $livewire) use ($patient): void {
                         if ($record->source === 'visit') {
                             abort_unless(auth()->user()?->isOwner() && auth()->user()?->is_active,403);
                             $original = self::editData($record,$patient);
                             $data['patient_id'] = $original['patient_id'];
-                            app(ClinicalRecordWriter::class)->save($data);
+                            self::saveValidated($livewire, $data);
                         } else {
                             $source = self::editable($record, $patient);
-                            app(ClinicalRecordWriter::class)->save($data, $source->id);
+                            self::saveValidated($livewire, $data, $source->id);
                         }
                         Notification::make()->success()->title(__('clinical.saved'))->send();
                     }),
@@ -126,10 +126,29 @@ final class ClinicalHistoryTable
     private static function assertDraftAdded($livewire): void
     {
         if (filled($livewire->mountedActions[0]['data']['pending_patient_id'] ?? null)) {
+            Notification::make()->danger()->persistent()->title(__('clinical.patient_change_explanation'))->send();
             throw \Illuminate\Validation\ValidationException::withMessages(['patient_id' => __('clinical.patient_change_explanation')]);
         }
         if ($livewire->mountedActions[0]['data']['clinical_draft_pending'] ?? false) {
+            Notification::make()->danger()->persistent()->title(__('clinical.add_draft_first'))->send();
             throw \Illuminate\Validation\ValidationException::withMessages(['procedures' => __('clinical.add_draft_first')]);
+        }
+    }
+
+    private static function saveValidated($livewire, array $data, ?int $recordId = null): void
+    {
+        try {
+            app(ClinicalRecordWriter::class)->save($data, $recordId);
+        } catch (\Illuminate\Validation\ValidationException $exception) {
+            Notification::make()->danger()->persistent()->title(__('clinical.validation.invalid'))
+                ->body(implode(' ', array_unique(\Illuminate\Support\Arr::flatten($exception->errors()))))->send();
+            $path = $livewire->getSchema($livewire->getMountedActionSchemaName())->getStatePath();
+            $errors = [];
+            foreach ($exception->errors() as $field => $messages) {
+                $target = in_array($field, ['patient_id','doctor_id','treatment_date','notes','recommendations'], true) ? $field : 'procedures';
+                $errors[$path.'.'.$target] = [...($errors[$path.'.'.$target] ?? []), ...$messages];
+            }
+            throw \Illuminate\Validation\ValidationException::withMessages($errors);
         }
     }
 
