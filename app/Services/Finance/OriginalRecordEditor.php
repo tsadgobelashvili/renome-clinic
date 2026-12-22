@@ -13,8 +13,11 @@ use App\Models\PartnerPatientPayment;
 use App\Models\Payment;
 use App\Models\PayrollEntry;
 use App\Models\ProductSale;
+use App\Services\CashboxCorrection;
 use App\Services\FinanceManager;
 use App\Services\FinanceUsdUsageService;
+use App\Services\IsraeliFinanceBalanceLock;
+use App\Services\IsraeliPatientPaymentLifecycle;
 use App\Services\PaymentProcessor;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
@@ -50,7 +53,7 @@ final class OriginalRecordEditor
     public function reason(Model $record): ?string
     {
         if ($record instanceof PartnerPatientPayment) {
-            return app(\App\Services\IsraeliPatientPaymentLifecycle::class)->protectionReason($record);
+            return app(IsraeliPatientPaymentLifecycle::class)->protectionReason($record);
         }
         if ($record instanceof PayrollEntry || $record instanceof EmployeeAdvanceEntry || $record instanceof EmployeeAdvance) {
             return 'ხელფასის ან ავანსის ჩანაწერი დაცულია; შესწორება სრულდება შესაბამის მოდულში.';
@@ -102,7 +105,7 @@ final class OriginalRecordEditor
             if ($record instanceof Payment && $record->is_historical && CashboxTransaction::query()->where($column, $record->id)->exists()) {
                 return 'ისტორიულ გადახდას აქვს სალაროს ჩანაწერი; შესწორება საჭიროა თავდაპირველ მოდულში.';
             }
-            if (CashboxTransaction::query()->where($column, $record->id)->whereHas('day', fn ($q) => $q->where('status', 'closed'))->exists()) {
+            if (! auth()->user()?->isOwner() && CashboxTransaction::query()->where($column, $record->id)->whereHas('day', fn ($q) => $q->where('status', 'closed'))->exists()) {
                 return 'დახურული სალაროს მოძრაობის შეცვლა Finance-დან დაუშვებელია.';
             }
         }
@@ -113,17 +116,24 @@ final class OriginalRecordEditor
     public function update(string $key, array $data, bool $israeliOnly = false): Model
     {
         abort_unless(auth()->user()?->canManageOwnerModules(), 403);
+        if (! $israeliOnly && ! CashboxCorrection::active()
+            && (str_starts_with($key, 'payment:') || str_starts_with($key, 'finance:'))
+            && CashboxCorrection::affectsCashbox($this->find($key), $data)) {
+            return app(CashboxCorrection::class)->run($this->find($key), $data,
+                fn () => $this->update($key, $data, $israeliOnly));
+        }
+
         return DB::transaction(function () use ($key, $data, $israeliOnly): Model {
             // The shared balance lock always precedes a receipt/movement lock, including this nested entry point.
             if (str_starts_with($key, 'partner-payment:') || str_starts_with($key, 'partner:')) {
-                \App\Services\IsraeliFinanceBalanceLock::acquire();
+                IsraeliFinanceBalanceLock::acquire();
             }
             $record = $this->find($key, $israeliOnly, lock: true);
             if ($reason = $this->reason($record)) {
                 throw ValidationException::withMessages(['record' => $reason]);
             }
             if ($record instanceof PartnerPatientPayment) {
-                return app(\App\Services\IsraeliPatientPaymentLifecycle::class)->update($record->id, $data);
+                return app(IsraeliPatientPaymentLifecycle::class)->update($record->id, $data);
             }
             $fields = $this->fields($record);
             $data = Arr::only($data, $fields);
@@ -134,7 +144,7 @@ final class OriginalRecordEditor
                 && ($record->cash_source === 'current_cashier' || ($data['cash_source'] ?? null) === 'current_cashier'))) {
                 $dateField = $record instanceof Payment ? 'payment_date' : 'transaction_date';
                 $dates = [substr((string) $record->{$dateField}, 0, 10), substr((string) ($data[$dateField] ?? $record->{$dateField}), 0, 10)];
-                if (! ($record instanceof Payment && $record->is_historical)
+                if (! CashboxCorrection::active() && ! ($record instanceof Payment && $record->is_historical)
                     && CashboxDay::query()->whereIn('date', $dates)->lockForUpdate()->get()->contains('status', 'closed')) {
                     throw ValidationException::withMessages([$dateField => 'ამ თარიღის სალარო დახურულია.']);
                 }
@@ -163,7 +173,7 @@ final class OriginalRecordEditor
     {
         return match (true) {
             $record instanceof Payment => ['payment_date', 'comment', 'splits'],
-            $record instanceof PartnerPatientPayment => [...\App\Services\IsraeliPatientPaymentLifecycle::FIELDS, 'expected_version', 'operation_key', 'account'],
+            $record instanceof PartnerPatientPayment => [...IsraeliPatientPaymentLifecycle::FIELDS, 'expected_version', 'operation_key', 'account'],
             $record instanceof FinanceTransaction => ['transaction_date', 'expense_direction_id', 'expense_type_id', 'description', 'amount', 'currency', 'payment_method', 'cash_source', 'note'],
             $record instanceof PartnerFinanceTransaction => array_merge(['transacted_at', 'recipient', 'from_account', 'notes'],
                 $record->type === 'expense' ? ['expense_direction_id', 'expense_type_id'] : [],

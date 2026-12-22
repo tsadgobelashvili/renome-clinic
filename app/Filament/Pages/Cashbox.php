@@ -4,9 +4,12 @@ namespace App\Filament\Pages;
 
 use App\Enums\PaymentMethod;
 use App\Filament\Pages\Concerns\AuthorizesPageAccess;
+use App\Filament\Support\CashboxCorrectionForm;
 use App\Filament\Support\ProductSaleForm;
+use App\Models\CashboxClosingAudit;
 use App\Models\CashboxDay;
 use App\Models\CashboxTransaction;
+use App\Services\CashboxCorrection;
 use App\Services\FinanceManager;
 use App\Services\ProductSaleService;
 use App\Support\CashboxExpenseForm;
@@ -102,6 +105,21 @@ class Cashbox extends Page implements HasTable
     protected function getHeaderActions(): array
     {
         return [
+            Action::make('correctClosing')->label(__('cashbox.correct_closing'))->color('warning')
+                ->visible(fn (): bool => (auth()->user()?->isOwner() ?? false) && $this->day->status === 'closed')
+                ->fillForm(fn (): array => $this->day->only(['actual_closing_balance', 'actual_closing_balance_usd',
+                    'carry_forward_balance', 'carry_forward_balance_usd', 'notes']))
+                ->schema(fn (): array => [
+                    ...collect(['actual_closing_balance', 'actual_closing_balance_usd', 'carry_forward_balance', 'carry_forward_balance_usd'])
+                        ->map(fn (string $field) => TextInput::make($field)->label(__('cashbox.'.$field))->numeric()->minValue(0)->step(0.01)
+                            ->required()->disabled(CashboxCorrection::isCalculatedClosing($this->day)))->all(),
+                    Textarea::make('notes')->label(__('cashbox.notes'))->rows(2),
+                    ...CashboxCorrectionForm::fields($this->day->date->toDateString()),
+                ])
+                ->action(function (array $data, CashboxCorrection $correction): void {
+                    CashboxCorrectionForm::execute($this, fn () => $correction->correctClosing($this->day, $data));
+                    $this->refreshDay(__('cashbox.correct_closing'));
+                }),
             Action::make('openingBalance')->label('საწყისი ნაშთი')->color('gray')
                 ->disabled(fn (): bool => $this->day->status === 'closed')
                 ->schema([
@@ -225,6 +243,8 @@ class Cashbox extends Page implements HasTable
         $totals = $manager->summaryTotals($historyDays->concat([$this->day])->unique('id'));
 
         return [
+            'closingAudits' => auth()->user()?->isOwner()
+                ? CashboxClosingAudit::with('user')->latest('id')->limit(20)->get() : collect(),
             'summary' => $manager->summary($this->day, $totals->get($this->day->id, collect())),
             'unresolvedPreviousDay' => $manager->unresolvedPreviousDay(),
             'history' => $historyDays

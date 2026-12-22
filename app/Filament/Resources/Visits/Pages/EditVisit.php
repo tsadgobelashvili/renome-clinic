@@ -6,12 +6,16 @@ use App\Enums\PaymentMethod;
 use App\Filament\Pages\Dashboard;
 use App\Filament\Resources\Visits\Schemas\VisitForm;
 use App\Filament\Resources\Visits\VisitResource;
+use App\Filament\Support\CashboxCorrectionForm;
+use App\Models\PartnerPatientPayment;
 use App\Models\Payment;
 use App\Models\Visit;
 use App\Services\PaymentProcessor;
 use App\Services\VisitCancellationService;
+use App\Services\VisitPaymentRouting;
+use App\Services\VisitPaymentSubmission;
+use App\Services\VisitWithoutPayment;
 use App\Support\Currency;
-use App\Support\Money;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
 use Filament\Forms\Components\DatePicker;
@@ -27,6 +31,7 @@ use Illuminate\Support\Facades\Gate;
 class EditVisit extends EditRecord
 {
     protected ?bool $hasDatabaseTransactions = true;
+
     protected static string $resource = VisitResource::class;
 
     protected function getRedirectUrl(): string
@@ -99,7 +104,7 @@ class EditVisit extends EditRecord
                 ->requiresConfirmation()
                 ->modalHeading('ვიზიტის გაუქმება')
                 ->modalDescription(fn (Visit $record): string => 'ვიზიტი დარჩება ისტორიაში, ხოლო მასთან დაკავშირებული გადახდები და აქტიური ფინანსური და სტატისტიკური ეფექტები გაუქმდება.'
-                    . (\App\Models\PartnerPatientPayment::query()->where('patient_id', $record->patient_id)->whereNull('visit_id')->exists()
+                    .(PartnerPatientPayment::query()->where('patient_id', $record->patient_id)->whereNull('visit_id')->exists()
                         ? ' პაციენტის ძველი, ვიზიტთან დაუკავშირებელი ისრაელის გადახდები ავტომატურად არ გაუქმდება — ისინი ცალკე გადაამოწმეთ.' : ''))
                 ->modalSubmitActionLabel('ვიზიტის გაუქმება')
                 ->schema([
@@ -129,7 +134,7 @@ class EditVisit extends EditRecord
                         ])->all(),
                     ];
                 })
-                ->schema([
+                ->schema(fn (array $arguments): array => [
                     DatePicker::make('payment_date')->label('გადახდის თარიღი')->required(),
                     Repeater::make('splits')->label('გადახდის ნაწილები')->minItems(1)->required()->schema([
                         Select::make('payment_method')->label('მეთოდი')->options(PaymentMethod::options())->required()->native(false),
@@ -142,14 +147,16 @@ class EditVisit extends EditRecord
                             ->visible(fn ($get): bool => $get('currency') === 'USD')
                             ->required(fn ($get): bool => $get('currency') === 'USD'),
                     ])->columns(4)->reorderable(false),
+                    ...CashboxCorrectionForm::fields($this->paymentForCorrection($arguments)->payment_date->toDateString()),
                 ])
                 ->action(function (array $data, array $arguments, PaymentProcessor $processor): void {
                     abort_unless(auth()->user()?->isOwner(), 403);
-                    $processor->correct(
+                    CashboxCorrectionForm::execute($this, fn () => $processor->correct(
                         $this->paymentForCorrection($arguments),
-                        ['payment_date' => $data['payment_date']],
+                        ['payment_date' => $data['payment_date'], 'correction_reason' => $data['correction_reason'] ?? null,
+                            'review_manual_closing' => $data['review_manual_closing'] ?? false],
                         $data['splits'],
-                    );
+                    ));
                     $this->refreshPaymentHistory();
                     Notification::make()->success()->title('გადახდა განახლდა.')->send();
                 }),
@@ -162,9 +169,10 @@ class EditVisit extends EditRecord
                 ->modalHeading('გადახდის გაუქმება')
                 ->modalDescription('გადახდა დარჩება ისტორიაში, მაგრამ აღარ ჩაითვლება ვიზიტის, სალაროსა და ფინანსების აქტიურ თანხებში.')
                 ->modalSubmitActionLabel('გადახდის გაუქმება')
-                ->action(function (array $arguments, PaymentProcessor $processor): void {
+                ->schema(fn (array $arguments): array => CashboxCorrectionForm::fields($this->paymentForCorrection($arguments)->payment_date->toDateString()))
+                ->action(function (array $data, array $arguments, PaymentProcessor $processor): void {
                     abort_unless(auth()->user()?->isOwner(), 403);
-                    $processor->void($this->paymentForCorrection($arguments));
+                    CashboxCorrectionForm::execute($this, fn () => $processor->void($this->paymentForCorrection($arguments), $data));
                     $this->refreshPaymentHistory();
                     Notification::make()->success()->title('გადახდა გაუქმებულია.')->send();
                 }),
@@ -195,10 +203,11 @@ class EditVisit extends EditRecord
 
     public function submitCombinedPayment(array $data): void
     {
-        $this->record = app(\App\Services\VisitPaymentSubmission::class)->run($this->record->patient_id,
+        $this->record = app(VisitPaymentSubmission::class)->run($this->record->patient_id,
             [...$data, 'visit_id' => $this->record->id], function (int $submission) use ($data) {
                 $this->save(shouldRedirect: false, shouldSendSavedNotification: false);
-                app(\App\Services\VisitPaymentRouting::class)->postCombined($this->record->fresh(), $data, $submission);
+                app(VisitPaymentRouting::class)->postCombined($this->record->fresh(), $data, $submission);
+
                 return $this->record->fresh();
             });
         $this->dispatch('$refresh');
@@ -208,7 +217,9 @@ class EditVisit extends EditRecord
     public function getCurrentRemainingAmount(): ?float
     {
         $state = $this->form->getRawState();
-        if ($state['israeli_without_payment'] ?? false) { return 0.0; }
+        if ($state['israeli_without_payment'] ?? false) {
+            return 0.0;
+        }
 
         if (blank($state['total_price'] ?? null)) {
             return null;
@@ -220,7 +231,7 @@ class EditVisit extends EditRecord
             ? round($totalPrice * $discountValue / 100, 2)
             : $discountValue;
         $currency = $state['currency'] ?? $this->record->currency ?? 'GEL';
-        $paidAmount = app(\App\Services\VisitPaymentRouting::class)->gross($this->record)['ct'] > 0 ? app(\App\Services\VisitPaymentRouting::class)->paid($this->record) : (float) $this->record->payments()->where('currency', $currency)->sum('amount');
+        $paidAmount = app(VisitPaymentRouting::class)->gross($this->record)['ct'] > 0 ? app(VisitPaymentRouting::class)->paid($this->record) : (float) $this->record->payments()->where('currency', $currency)->sum('amount');
 
         return app(PaymentProcessor::class)->amountDue($totalPrice - $discountAmount, $paidAmount);
     }
@@ -230,13 +241,13 @@ class EditVisit extends EditRecord
         $state = $this->form->getRawState();
         $currency = $state['currency'] ?? $this->record->currency ?? 'GEL';
 
-        return app(\App\Services\VisitPaymentRouting::class)->gross($this->record)['ct'] > 0 ? app(\App\Services\VisitPaymentRouting::class)->paid($this->record) : round((float) $this->record->payments()->where('currency', $currency)->sum('amount'), 2);
+        return app(VisitPaymentRouting::class)->gross($this->record)['ct'] > 0 ? app(VisitPaymentRouting::class)->paid($this->record) : round((float) $this->record->payments()->where('currency', $currency)->sum('amount'), 2);
     }
 
     protected function mutateFormDataBeforeSave(array $data): array
     {
         $state = $this->form->getRawState();
-        app(\App\Services\VisitWithoutPayment::class)->validateForm($state);
+        app(VisitWithoutPayment::class)->validateForm($state);
         VisitForm::validateVisitTypeItems((string) ($state['visit_type'] ?? 'treatment'), (array) ($state['treatmentCaseItems'] ?? []), 'data.treatmentCaseItems');
         VisitForm::validatePatientTreatmentRequirement(
             $state['patient_id'] ?? null,

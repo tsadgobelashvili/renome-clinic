@@ -390,7 +390,7 @@ test('opening balance uses older available cash when previous closed day is zero
         'type' => 'other_income', 'amount' => 500, 'currency' => 'GEL',
         'payment_method' => 'cash', 'transaction_date' => today()->subWeek()->setTime(10, 0),
     ]);
-    $manager->close($older, 0, 0);
+    $manager->close($older, 500, 0);
     while ($manager->oldestUnclosedDay()->date->lt(today())) {
         $manager->close($manager->oldestUnclosedDay(), 0, 0);
     }
@@ -416,7 +416,7 @@ test('opening balance allocates gel and usd independently from available cash', 
             'payment_method' => 'cash', 'transaction_date' => today()->subDays(2)->setTime(10, 0),
         ]);
     }
-    $manager->close($older, 0, 0, null, 0, 0);
+    $manager->close($older, 500, 0, null, 100, 0);
     $today = $manager->today();
 
     $manager->addOpeningBalance($today, 300, 50);
@@ -433,7 +433,7 @@ test('opening balance rejects an amount above available cash per currency', func
         'type' => 'other_income', 'amount' => 500, 'currency' => 'GEL',
         'payment_method' => 'cash', 'transaction_date' => today()->subDay()->setTime(10, 0),
     ]);
-    $manager->close($older, 0, 0);
+    $manager->close($older, 500, 0);
     $today = $manager->today();
 
     expect(fn () => $manager->addOpeningBalance($today, 600))->toThrow(ValidationException::class)

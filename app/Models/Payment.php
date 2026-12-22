@@ -3,6 +3,10 @@
 namespace App\Models;
 
 use App\Enums\PaymentMethod;
+use App\Models\Concerns\GuardsVisitPaymentMode;
+use App\Services\CashboxCorrection;
+use App\Services\CashboxWorkflow;
+use App\Services\HistoricalPayment;
 use App\Services\PaymentProcessor;
 use App\Support\CashboxManager;
 use App\Support\Currency;
@@ -16,8 +20,18 @@ use Illuminate\Validation\ValidationException;
 
 class Payment extends Model
 {
-    use \App\Models\Concerns\GuardsVisitPaymentMode;
+    use GuardsVisitPaymentMode { save as private saveWithVisitGuard; }
     use SoftDeletes;
+
+    public function save(array $options = [])
+    {
+        return CashboxWorkflow::transaction(fn () => $this->saveWithVisitGuard($options));
+    }
+
+    public function delete()
+    {
+        return CashboxWorkflow::transaction(fn () => parent::delete());
+    }
 
     public bool $skipDefaultSplit = false;
 
@@ -50,11 +64,12 @@ class Payment extends Model
         });
 
         static::saving(function (Payment $payment): void {
+            $payment->guardClosedCashDay();
             if ($payment->exists && $payment->isDirty('is_historical')) {
                 throw ValidationException::withMessages(['is_historical' => 'შენახული გადახდის რეჟიმის შეცვლა შეუძლებელია.']);
             }
             if ($payment->is_historical) {
-                \App\Services\HistoricalPayment::attributes(['is_historical' => true, 'payment_date' => $payment->payment_date?->toDateString()]);
+                HistoricalPayment::attributes(['is_historical' => true, 'payment_date' => $payment->payment_date?->toDateString()]);
             }
             $payment->amount = self::toCents($payment->getAttributes()['amount'] ?? 0) / 100;
             $payment->currency = $payment->currency ?: Currency::DEFAULT;
@@ -128,6 +143,7 @@ class Payment extends Model
             $payment->audit('deleted', $payment->auditValues(), null);
             app(CashboxManager::class)->syncPayment($payment);
         });
+        static::deleting(fn (Payment $payment) => $payment->guardClosedCashDay());
         static::restored(function (Payment $payment): void {
             $payment->audit('restored', null, $payment->auditValues());
             app(CashboxManager::class)->syncPayment($payment);
@@ -137,6 +153,16 @@ class Payment extends Model
     public function visit(): BelongsTo
     {
         return $this->belongsTo(Visit::class);
+    }
+
+    private function guardClosedCashDay(): void
+    {
+        if (! $this->is_historical && ! CashboxCorrection::active()
+            && CashboxDay::whereIn('date', array_filter([
+                substr((string) $this->getRawOriginal('payment_date'), 0, 10), $this->payment_date?->toDateString(),
+            ]))->where('status', 'closed')->exists()) {
+            throw ValidationException::withMessages(['payment_date' => __('cashbox.correction_required')]);
+        }
     }
 
     public function creator(): BelongsTo

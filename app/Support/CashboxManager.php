@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Models\CashboxClosingAudit;
 use App\Models\CashboxDay;
 use App\Models\CashboxTransaction;
 use App\Models\CashTransfer;
@@ -11,6 +12,9 @@ use App\Models\PartnerFinanceTransaction;
 use App\Models\PatientGroup;
 use App\Models\Payment;
 use App\Models\ProductSale;
+use App\Services\AutomaticCashboxClosing;
+use App\Services\CashboxCorrection;
+use App\Services\CashboxWorkflow;
 use App\Services\FinanceUsdUsageService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\QueryException;
@@ -108,7 +112,7 @@ class CashboxManager
 
         $day = $this->dayFor($payment->payment_date->toDateString());
 
-        if ($day->status === 'closed' && ! $allowClosedDayCorrection) {
+        if ($day->status === 'closed' && ! ($allowClosedDayCorrection && CashboxCorrection::active())) {
             throw ValidationException::withMessages([
                 'payment_date' => 'ამ თარიღის სალარო უკვე დახურულია. აირჩიეთ ღია სალაროს დღე.',
             ]);
@@ -145,7 +149,7 @@ class CashboxManager
 
         $day = $this->dayFor($finance->transaction_date->timezone(config('app.timezone'))->toDateString());
 
-        if ($day->status === 'closed') {
+        if ($day->status === 'closed' && ! CashboxCorrection::active()) {
             throw ValidationException::withMessages([
                 'transaction_date' => 'ამ თარიღის სალარო უკვე დახურულია.',
             ]);
@@ -213,7 +217,7 @@ class CashboxManager
         if (! $cashbox) {
             return;
         }
-        if ($cashbox->day()->where('status', 'closed')->exists()) {
+        if ($cashbox->day()->where('status', 'closed')->exists() && ! CashboxCorrection::active()) {
             throw ValidationException::withMessages(['transaction_date' => 'დახურული სალაროს მოძრაობის შეცვლა შეუძლებელია.']);
         }
 
@@ -229,6 +233,7 @@ class CashboxManager
         ])->validate();
 
         return DB::transaction(function () use ($day, $amount, $note, $requestKey, $usePhysicalCash, $source): CashboxTransaction {
+            CashboxWorkflow::lock();
             // Advances and opening allocations lock the same current drawer before consuming the held pool.
             $day = CashboxDay::query()->lockForUpdate()->findOrFail($day->getKey());
             $legacyDescription = 'ირიგატორის თანხის აღება — '.Currency::format($amount, 'GEL')
@@ -281,6 +286,7 @@ class CashboxManager
         validator(['request_key' => $requestKey, 'source' => $source], ['request_key' => 'required|uuid', 'source' => 'required|in:current_cashier,withdrawn_cash'])->validate();
 
         return DB::transaction(function () use ($amount, $note, $requestKey, $source): CashboxTransaction {
+            CashboxWorkflow::lock();
             PatientGroup::whereKey(PatientGroup::clinicId())->lockForUpdate()->firstOrFail();
             $existing = CashboxTransaction::where('cash_usage_key', $requestKey)->first();
 
@@ -401,6 +407,7 @@ class CashboxManager
         $key = Str::isUuid($idempotencyKey) ? $idempotencyKey : (string) Str::uuid();
 
         return DB::transaction(function () use ($source, $destination, $amount, $currency, $note, $key): CashTransfer {
+            CashboxWorkflow::lock();
             $days = CashboxDay::query()->whereKey([$source->getKey(), $destination->getKey()])
                 ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
             $lockedSource = $days->get($source->getKey());
@@ -445,12 +452,17 @@ class CashboxManager
         $gel = round($gel, 2);
         $usd = round($usd, 2);
 
-        if ($day->status === 'closed' || ($gel <= 0 && $usd <= 0)) {
+        if ($day->status === 'closed' || $gel < 0 || $usd < 0 || ($gel <= 0 && $usd <= 0)) {
             throw ValidationException::withMessages(['opening_balance' => 'მიუთითეთ დასამატებელი საწყისი ნაშთი.']);
         }
 
         DB::transaction(function () use ($day, $gel, $usd): void {
+            CashboxWorkflow::lock();
             $lockedDay = CashboxDay::query()->lockForUpdate()->findOrFail($day->getKey());
+            if ($lockedDay->status !== 'open') {
+                throw ValidationException::withMessages(['opening_balance' => __('cashbox.closed_required_open')]);
+            }
+            $before = $lockedDay->getAttributes();
             $available = $this->availableCashForOpening($lockedDay);
 
             if ($gel > $available['GEL'] || $usd > $available['USD']) {
@@ -461,6 +473,9 @@ class CashboxManager
 
             $lockedDay->increment('opening_balance', $gel);
             $lockedDay->increment('opening_balance_usd', $usd);
+            CashboxClosingAudit::create(['cashbox_day_id' => $lockedDay->id, 'user_id' => auth()->id(),
+                'action' => 'cash_addition', 'reason' => 'Explicit accumulated-cash allocation',
+                'before_values' => $before, 'after_values' => $lockedDay->fresh()->getAttributes(), 'created_at' => now()]);
         });
     }
 
@@ -524,7 +539,9 @@ class CashboxManager
                 $carry = (float) ($currency === 'GEL' ? $day->carry_forward_balance : $day->carry_forward_balance_usd);
                 $actual = $currency === 'GEL' ? $day->actual_closing_balance : $day->actual_closing_balance_usd;
                 $ledgerRetained = max(round($opening + $inflows - $expenses - $withdrawals - $carry, 2), 0);
-                $countedRetained = max($ledgerRetained, max(round((float) ($actual ?? 0) - $carry, 2), 0));
+                // A real physical count is authoritative, including shortages. Never replace
+                // it with a larger theoretical ledger balance or erase its discrepancy.
+                $countedRetained = $actual === null ? $ledgerRetained : max(round((float) $actual - $carry, 2), 0);
 
                 $pool[$currency] = max(round($pool[$currency] + $countedRetained - $transferOut, 2), 0);
             }
@@ -636,7 +653,7 @@ class CashboxManager
         return array_map(fn ($cash) => $cash['amount'], $this->physicalCashSnapshot($before));
     }
 
-    public function close(CashboxDay $day, float $actual, float $carry, ?string $notes = null, float $actualUsd = 0, float $carryUsd = 0): void
+    public function close(CashboxDay $day, float $actual, float $carry, ?string $notes = null, float $actualUsd = 0, float $carryUsd = 0, bool $automatic = false): void
     {
         if ($day->date->gt(today())) {
             throw ValidationException::withMessages(['actual_closing_balance' => 'მომავალი დღის სალაროს დახურვა შეუძლებელია.']);
@@ -656,7 +673,8 @@ class CashboxManager
             throw ValidationException::withMessages(['carry_forward_balance' => 'დასატოვებელი თანხა უნდა იყოს 0-დან ფაქტობრივ ნაშთამდე.']);
         }
 
-        DB::transaction(function () use ($day, $actual, $carry, $notes, $actualUsd, $carryUsd): void {
+        DB::transaction(function () use ($day, $actual, $carry, $notes, $actualUsd, $carryUsd, $automatic): void {
+            CashboxWorkflow::lock();
             $lockedDay = CashboxDay::query()->lockForUpdate()->findOrFail($day->getKey());
 
             if ($lockedDay->status === 'closed') {
@@ -676,6 +694,13 @@ class CashboxManager
             }
 
             $summary = $this->summary($lockedDay);
+            if ($automatic && ($lockedDay->date->toDateString() < AutomaticCashboxClosing::START
+                || $carry != 0 || $carryUsd != 0 || $actual < 0 || $actualUsd < 0
+                || Money::minorUnits($actual) !== Money::minorUnits($summary['expectedByCurrency']['GEL'])
+                || Money::minorUnits($actualUsd) !== Money::minorUnits($summary['expectedByCurrency']['USD']))) {
+                throw ValidationException::withMessages(['actual_closing_balance' => __('cashbox.inconsistent_balance')]);
+            }
+            $before = $lockedDay->getAttributes();
             $lockedDay->update([
                 'expected_closing_balance' => $summary['expectedByCurrency']['GEL'],
                 'expected_closing_balance_usd' => $summary['expectedByCurrency']['USD'],
@@ -684,17 +709,53 @@ class CashboxManager
                 'cash_withdrawal_total_usd' => $summary['withdrawalsByCurrency']['USD'],
                 'carry_forward_balance' => $carry, 'carry_forward_balance_usd' => $carryUsd,
                 'status' => 'closed', 'closed_at' => now(), 'closed_by' => auth()->id(), 'notes' => $notes,
+                'automatically_closed' => $automatic,
             ]);
 
+            $following = $automatic ? CashboxDay::whereDate('date', '>', $lockedDay->date)->oldest('date')->first() : null;
+            if ($following?->status === 'closed') {
+                $previous = CashboxDay::cashContinuity()->whereDate('date', '<', $lockedDay->date)->latest('date')->first();
+                $anchor = FinanceOpeningBalance::where('source', 'cash')->whereDate('effective_date', $following->date)->exists();
+                if (! $anchor && $previous?->status === 'closed'
+                    && ((float) $previous->carry_forward_balance != 0 || (float) $previous->carry_forward_balance_usd != 0)) {
+                    throw ValidationException::withMessages(['opening_balance' => __('cashbox.manual_review_required')]);
+                }
+            }
             $next = CashboxDay::whereDate('date', '>', $lockedDay->date)
                 ->where('status', 'open')
-                ->where(fn (Builder $query) => $query->operational()->orWhereDate('date', today()))
+                ->when($following?->status === 'closed', fn ($query) => $query->whereDate('date', '<', $following->date))
+                ->when(! $automatic, fn ($query) => $query->where(fn (Builder $query) => $query->operational()->orWhereDate('date', today())))
                 ->oldest('date')
                 ->first();
             if ($next) {
                 $explicit = FinanceOpeningBalance::where('source', 'cash')->whereDate('effective_date', $next->date)->pluck('amount', 'currency');
-                $next->update(['opening_balance' => $explicit->isNotEmpty() ? $explicit->get('GEL', 0) : $carry,
-                    'opening_balance_usd' => $explicit->isNotEmpty() ? $explicit->get('USD', 0) : $carryUsd]);
+                $oldBase = ['GEL' => 0, 'USD' => 0];
+                // A later workspace can predate creation of a missed earlier day.
+                // Remove only an inherited carry proven by the original creation chronology.
+                if ($explicit->isEmpty() && $next->id < $lockedDay->id) {
+                    $predecessor = CashboxDay::cashContinuity()->whereKeyNot($lockedDay->id)->whereDate('date', '<', $next->date)->latest('date')->first();
+                    if ($predecessor?->status === 'closed') {
+                        if (! $predecessor->closed_at || ! $next->opened_at) {
+                            if ((float) $predecessor->carry_forward_balance != 0 || (float) $predecessor->carry_forward_balance_usd != 0) {
+                                throw ValidationException::withMessages(['opening_balance' => __('cashbox.inconsistent_balance')]);
+                            }
+                        } elseif ($predecessor->closed_at->lte($next->opened_at)) {
+                            $oldBase = ['GEL' => (float) $predecessor->carry_forward_balance, 'USD' => (float) $predecessor->carry_forward_balance_usd];
+                        }
+                    }
+                }
+                $newOpening = ['GEL' => round((float) $next->opening_balance - $oldBase['GEL'] + $carry, 2),
+                    'USD' => round((float) $next->opening_balance_usd - $oldBase['USD'] + $carryUsd, 2)];
+                if (min($newOpening) < 0) {
+                    throw ValidationException::withMessages(['opening_balance' => __('cashbox.inconsistent_balance')]);
+                }
+                $next->update(['opening_balance' => $explicit->isNotEmpty() ? $explicit->get('GEL', 0) : $newOpening['GEL'],
+                    'opening_balance_usd' => $explicit->isNotEmpty() ? $explicit->get('USD', 0) : $newOpening['USD']]);
+            }
+            if (! $automatic) {
+                CashboxClosingAudit::create(['cashbox_day_id' => $lockedDay->id, 'user_id' => auth()->id(),
+                    'action' => 'manual_close', 'reason' => $notes ?: 'Explicit manual closing',
+                    'before_values' => $before, 'after_values' => $lockedDay->fresh()->getAttributes(), 'created_at' => now()]);
             }
         });
 

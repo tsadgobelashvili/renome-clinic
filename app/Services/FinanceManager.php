@@ -23,6 +23,9 @@ class FinanceManager
         }
 
         return DB::transaction(function () use ($attributes): FinanceTransaction {
+            if (in_array($attributes['cash_source'] ?? null, ['current_cashier', 'withdrawn_cash'], true)) {
+                CashboxWorkflow::lock();
+            }
             if (($attributes['type'] ?? null) === 'expense' && filled($attributes['purchase_id'] ?? null)) {
                 app(PurchaseReconciliation::class)->assertValid(Purchase::lockForUpdate()->findOrFail($attributes['purchase_id']));
             }
@@ -36,7 +39,15 @@ class FinanceManager
     /** @param array<string, mixed> $attributes */
     public function update(FinanceTransaction $transaction, array $attributes): FinanceTransaction
     {
+        if (! CashboxCorrection::active() && ($transaction->cash_source === 'current_cashier'
+            || in_array($attributes['cash_source'] ?? null, ['current_cashier', 'withdrawn_cash'], true) || $transaction->cash_source === 'withdrawn_cash')) {
+            return app(CashboxCorrection::class)->run($transaction, $attributes,
+                fn () => $this->update($transaction, $attributes));
+        }
+
         return DB::transaction(function () use ($transaction, $attributes): FinanceTransaction {
+            $transaction->refresh();
+            unset($attributes['correction_reason'], $attributes['review_manual_closing']);
             $attributes = app(ManualMaterialPurchase::class)->prepare($attributes, $transaction);
             $transaction->update($attributes);
             $this->cashboxManager->syncFinanceTransaction($transaction);

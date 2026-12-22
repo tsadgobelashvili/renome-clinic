@@ -30,6 +30,7 @@ class PaymentProcessor
 
         try {
             return DB::transaction(function () use ($attributes, $rows, $amount): Payment {
+                CashboxWorkflow::lock();
                 $payment = new Payment([
                     ...$attributes,
                     'amount' => $amount,
@@ -159,6 +160,7 @@ class PaymentProcessor
 
         try {
             DB::transaction(function () use ($payment, $prepared): void {
+                CashboxWorkflow::lock();
                 $oldValues = $payment->splits()->oldest('id')->get()
                     ->map->only(['payment_method', 'amount', 'currency'])->values()->all();
                 $payment->splits()->delete();
@@ -178,6 +180,11 @@ class PaymentProcessor
     /** @param array<int|string, array<string, mixed>> $rows */
     public function correct(Payment $payment, array $attributes, array $rows): Payment
     {
+        if (! CashboxCorrection::active()) {
+            return app(CashboxCorrection::class)->run($payment, $attributes,
+                fn () => $this->correct($payment, $attributes, $rows));
+        }
+
         return DB::transaction(function () use ($payment, $attributes, $rows): Payment {
             $payment = Payment::query()->lockForUpdate()->findOrFail($payment->getKey());
             $visit = $payment->visit()->lockForUpdate()->firstOrFail();
@@ -213,8 +220,13 @@ class PaymentProcessor
         });
     }
 
-    public function void(Payment $payment): void
+    public function void(Payment $payment, array $options = []): void
     {
+        if (! CashboxCorrection::active()) {
+            app(CashboxCorrection::class)->run($payment, $options, fn () => $this->void($payment, $options));
+
+            return;
+        }
         DB::transaction(function () use ($payment): void {
             Payment::query()->lockForUpdate()->findOrFail($payment->getKey())->delete();
         });

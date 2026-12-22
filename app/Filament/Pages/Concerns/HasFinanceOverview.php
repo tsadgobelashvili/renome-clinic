@@ -163,6 +163,7 @@ trait HasFinanceOverview
         $subgroups = collect();
         $details = null;
         $cashMovementTotals = collect();
+        $cashResultCount = 0;
         $outflowGroups = collect();
         $exchangeOperations = null;
         if ($this->overviewCard === 'cash') {
@@ -228,6 +229,7 @@ trait HasFinanceOverview
                         ->orWhereRaw('LOWER(detail_subcategory) LIKE ?', ['%'.mb_strtolower($this->overviewClassification).'%'])));
                 $query->when($this->overviewCurrency !== '', fn ($q) => $q->where('currency', $this->overviewCurrency));
                 if ($this->overviewCard === 'cash') {
+                    $cashResultCount = (clone $query)->count();
                     $periodQuery = app(EntryDetails::class)->query($this->overviewRecordQuery($this->dateFrom, $this->dateUntil))
                         ->when($this->overviewType !== '', fn ($q) => $q->where('detail_type', $this->overviewType))
                         ->when($this->overviewClassification !== '', fn ($q) => $q->where(fn ($q) => $q
@@ -256,7 +258,7 @@ trait HasFinanceOverview
 
         return ['figures' => $this->overviewCurrency ? array_intersect_key($figures, [$this->overviewCurrency => true]) : $figures,
             'overviewCurrencies' => $currencies, 'liquidity' => $liquidity, 'expenseGroups' => $groups, 'expenseSubgroups' => $subgroups, 'overviewDetails' => $details,
-            'outflowGroups' => $outflowGroups, 'cashMovementTotals' => $cashMovementTotals, 'exchangeOperations' => $exchangeOperations,
+            'outflowGroups' => $outflowGroups, 'cashMovementTotals' => $cashMovementTotals, 'cashResultCount' => $cashResultCount, 'exchangeOperations' => $exchangeOperations,
             'dateError' => $validator->fails() ? $validator->errors()->first() : null];
     }
     /** Search results only. Report figures and eligibility never call this method. */

@@ -4,6 +4,9 @@ namespace App\Models;
 
 use App\Enums\PaymentMethod;
 use App\Models\Concerns\HasExpenseClassification;
+use App\Models\Concerns\SerializesCashboxWrites;
+use App\Services\CashboxCorrection;
+use App\Services\ManualMaterialPurchase;
 use App\Support\Currency;
 use App\Support\Money;
 use Illuminate\Database\Eloquent\Model;
@@ -14,6 +17,7 @@ use Illuminate\Validation\ValidationException;
 class FinanceTransaction extends Model
 {
     use HasExpenseClassification;
+    use SerializesCashboxWrites;
 
     public const FUNDING_CLINIC = 'clinic';
 
@@ -56,6 +60,7 @@ class FinanceTransaction extends Model
     protected static function booted(): void
     {
         static::updating(function (self $transaction): void {
+            $transaction->guardClosedCashDay();
             $transaction->guardRsCash();
             if ($transaction->getOriginal('salary_payout_allocation_id')) {
                 throw ValidationException::withMessages(['allocations' => __('salary-payout.immutable')]);
@@ -66,6 +71,7 @@ class FinanceTransaction extends Model
             }
         });
         static::deleting(function (self $transaction): void {
+            $transaction->guardClosedCashDay();
             $transaction->guardRsCash();
             if ($transaction->salary_payout_allocation_id) {
                 throw ValidationException::withMessages(['allocations' => __('salary-payout.immutable')]);
@@ -76,7 +82,7 @@ class FinanceTransaction extends Model
             }
         });
         static::saving(function (FinanceTransaction $transaction): void {
-            app(\App\Services\ManualMaterialPurchase::class)->validate($transaction);
+            app(ManualMaterialPurchase::class)->validate($transaction);
             $transaction->validateExpenseClassification();
             if ($transaction->clinic_cash_gel !== null) {
                 $transaction->funding_source = self::classifyFundingSource(
@@ -130,6 +136,20 @@ class FinanceTransaction extends Model
         if ($this->getOriginal('purchase_id')) {
             throw ValidationException::withMessages(['amount' => 'RS ქეშის გადახდა უცვლელია. გამოიყენეთ დოკუმენტიდან გადახდის გაუქმება.']);
         }
+    }
+
+    private function guardClosedCashDay(): void
+    {
+        if (! CashboxCorrection::active() && $this->cashboxTransaction()
+            ->whereHas('day', fn ($q) => $q->where('status', 'closed'))->exists()) {
+            throw ValidationException::withMessages(['transaction_date' => __('cashbox.correction_required')]);
+        }
+    }
+
+    protected function usesCashboxLock(): bool
+    {
+        return in_array($this->cash_source, ['current_cashier', 'withdrawn_cash'], true)
+            || in_array($this->getRawOriginal('cash_source'), ['current_cashier', 'withdrawn_cash'], true);
     }
 
     private function guardClinicPayroll(): void

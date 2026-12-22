@@ -38,7 +38,7 @@ final class ClinicalHistoryReader
         return ClinicalHistoryEntry::query()->fromSub($clinical->unionAll($therapy), 'clinical_history')
             ->when(auth()->user()?->isClinicalUser(),fn($q)=>$q->whereIn('patient_id',\App\Models\Patient::query()->select('id')))
             ->when($patientId, fn ($q) => $q->where('patient_id', $patientId))
-            ->with(['treatingEmployee:id,first_name,last_name', 'patient:id,first_name,last_name,patient_number', 'doctor:id,first_name,last_name,first_name_en,last_name_en', 'author:id,name',
+            ->with(['treatingEmployee:id,first_name,last_name,first_name_en,last_name_en', 'patient:id,first_name,last_name,patient_number', 'doctor:id,first_name,last_name,first_name_en,last_name_en', 'author:id,name',
                 'clinicalRecord.procedures' => fn ($q) => $q->when($tooth, fn ($q) => $q->whereJsonContains('details->teeth', $tooth)),
                 'clinicalRecord.procedures.labLinks']);
     }

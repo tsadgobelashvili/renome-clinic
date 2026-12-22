@@ -32,7 +32,7 @@ class Employee extends Model
         return $options;
     }
 
-    protected $fillable = ['show_in_clinical_doctor_list', 'show_in_lab_doctor_list', 'first_name', 'last_name', 'birth_date', 'personal_id', 'phone', 'position_id', 'is_active', 'user_id', 'salary_type', 'salary_active', 'salary_effective_from', 'monthly_salary_gel', 'salary_payment_schedule', 'salary_payout_day', 'salary_main_technician', 'salary_modeler', 'salary_milling_eligible', 'salary_abutment_eligible', 'salary_balk_eligible'];
+    protected $fillable = ['show_in_clinical_doctor_list', 'show_in_lab_doctor_list', 'first_name', 'last_name', 'first_name_en', 'last_name_en', 'birth_date', 'personal_id', 'phone', 'position_id', 'is_active', 'user_id', 'salary_type', 'salary_active', 'salary_effective_from', 'monthly_salary_gel', 'salary_payment_schedule', 'salary_payout_day', 'salary_main_technician', 'salary_modeler', 'salary_milling_eligible', 'salary_abutment_eligible', 'salary_balk_eligible'];
 
     protected function casts(): array
     {

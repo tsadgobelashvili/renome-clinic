@@ -4,11 +4,13 @@ namespace App\Filament\Actions;
 
 use App\Enums\PartnerAccount;
 use App\Enums\PaymentMethod;
+use App\Filament\Support\CashboxCorrectionForm;
 use App\Models\FinanceTransaction;
 use App\Models\PartnerFinanceEntry;
 use App\Models\PartnerFinanceTransaction;
 use App\Models\PartnerPatientPayment;
 use App\Models\Payment;
+use App\Services\CashboxCorrection;
 use App\Services\Finance\OriginalRecordEditor;
 use App\Services\FinanceUsdUsageService;
 use App\Support\Currency;
@@ -50,6 +52,7 @@ final class FinanceRecordAction
                 if ($record instanceof PartnerPatientPayment) {
                     return IsraeliPaymentDetailsAction::view($record);
                 }
+
                 return view('filament.pages.finance-record-details', ['record' => $record, 'reason' => $editor->reason($record)]);
             })
             ->extraModalFooterActions(function (array $arguments, ?Model $record = null) use ($resolve, $editor, $israeliOnly): array {
@@ -67,7 +70,11 @@ final class FinanceRecordAction
                 }.$record->getKey();
 
                 return [Action::make('editOriginal')->label('რედაქტირება')->modalHeading('ტრანზაქციის რედაქტირება')
-                    ->modalSubmitActionLabel('შენახვა')->schema(self::schema($record))
+                    ->modalSubmitActionLabel('შენახვა')->schema([
+                        ...self::schema($record),
+                        ...(($record instanceof Payment || $record instanceof FinanceTransaction) && CashboxCorrection::affectsCashbox($record)
+                            ? CashboxCorrectionForm::fields(substr((string) ($record->payment_date ?? $record->transaction_date), 0, 10)) : []),
+                    ])
                     ->fillForm(function () use ($record): array {
                         $data = $record->attributesToArray();
                         if ($record instanceof Payment) {
@@ -76,8 +83,12 @@ final class FinanceRecordAction
 
                         return $data;
                     })
-                    ->action(function (array $data) use ($key, $editor, $israeliOnly): void {
-                        $editor->update($key, $data, $israeliOnly);
+                    ->action(function (array $data, $livewire) use ($key, $editor, $israeliOnly): void {
+                        if (str_starts_with($key, 'payment:') || str_starts_with($key, 'finance:')) {
+                            CashboxCorrectionForm::execute($livewire, fn () => $editor->update($key, $data, $israeliOnly));
+                        } else {
+                            $editor->update($key, $data, $israeliOnly);
+                        }
                         Notification::make()->success()->title('ტრანზაქცია განახლდა.')->send();
                     })->cancelParentActions()];
             });

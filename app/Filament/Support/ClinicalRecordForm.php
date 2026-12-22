@@ -47,12 +47,14 @@ final class ClinicalRecordForm
                             return;
                         }
                         $set('pending_patient_id', null);
+                        self::clearLinkedProcedures($get, $set);
                         $set('lab_page', 1);
                         $set('lab_search', null);
                         $set('lab_manual', false);
                     }),
                 Select::make('doctor_id')->label(__('clinical.doctor'))->required()->searchable()->native(false)->live()
                     ->afterStateUpdated(function (Set $set, Get $get, $state, $old): void {
+                        self::clearLinkedProcedures($get, $set, therapyOnly: true);
                         $automaticWork = $get('lab_auto_work_id');
                         $set('lab_auto_work_id', null);
                         if (blank($old) && $automaticWork) {
@@ -61,11 +63,7 @@ final class ClinicalRecordForm
                             if ($key && (string)$key === (string)$state) { $set('lab_page', 1); return; }
                         }
                         $set('lab_page', 1); $set('lab_manual', false); $set('lab_search', null);
-                        $set('procedures', array_values(array_filter($get('procedures') ?? [], fn ($row) => empty($row['lab_links']) && empty($row['source_visit_item_id']) && empty($row['source_visit_id']))));
-                        $draft = $get('clinical_procedure_draft') ?? [];
-                        if (!empty($draft['lab_links']) || !empty($draft['source_visit_item_id']) || !empty($draft['source_visit_id'])) {
-                            $set('clinical_procedure_draft', null); $set('clinical_draft_pending', false);
-                        }
+                        self::clearLinkedProcedures($get, $set);
                     })
                     ->validationMessages(['required' => __('clinical.validation.doctor')])
                     ->getOptionLabelUsing(fn ($value) => \App\Support\ClinicalDoctorOptions::label($value))
@@ -87,11 +85,21 @@ final class ClinicalRecordForm
                     'correction' => $recordId !== null, 'jawQuantities' => true, 'labels' => __('clinical'), 'options' => ClinicalOption::orderBy('name')->get(['id','category','name','is_active'])->toArray(),
                     'catalog' => TreatmentCase::where('category', 'therapy')->where('is_active', true)->orderBy('name')->get(['id','name'])->toArray(),
                     'jobs' => array_values(app(ClinicalLaboratory::class)->discover($get('doctor_id'), (int)$get('patient_id'), $recordId, (bool)$get('lab_manual'), (string)$get('lab_search'), null, null, max(1,(int)$get('lab_page')))),
-                    'sources' => app(ClinicalTherapySources::class)->options((int) $get('patient_id'), $recordId),
+                    'sources' => app(ClinicalTherapySources::class)->options((int) $get('patient_id'), $get('doctor_id'), $recordId),
                 ]]),
             Grid::make(2)->schema([Textarea::make('notes')->label(__('clinical.notes'))->maxLength(10000)->rows(1)->autosize(),
                 Textarea::make('recommendations')->label(__('clinical.recommendations'))->maxLength(5000)->rows(1)->autosize()])->columnSpanFull(),
         ];
     }
 
+    private static function clearLinkedProcedures(Get $get, Set $set, bool $therapyOnly = false): void
+    {
+        $independent = fn ($row) => empty($row['source_visit_item_id']) && empty($row['source_visit_id'])
+            && ($therapyOnly || empty($row['lab_links']));
+        $set('procedures', array_values(array_filter($get('procedures') ?? [], $independent)));
+        if (! $independent($get('clinical_procedure_draft') ?? [])) {
+            $set('clinical_procedure_draft', null);
+            $set('clinical_draft_pending', false);
+        }
+    }
 }

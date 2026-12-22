@@ -158,7 +158,7 @@
                     @endforeach
                 </div>
                 @if($overviewDetails)
-                    <p class="text-xs text-gray-500" data-cash-pagination>{{ __('finance-overview.cash_page', ['page' => $overviewDetails->currentPage(), 'from' => $overviewDetails->firstItem() ?? 0, 'to' => $overviewDetails->lastItem() ?? 0, 'total' => $cashMovementTotals->sum('row_count')]) }}</p>
+                    <p class="text-xs text-gray-500" data-cash-pagination>{{ __('finance-overview.cash_page', ['page' => $overviewDetails->currentPage(), 'from' => $overviewDetails->firstItem() ?? 0, 'to' => $overviewDetails->lastItem() ?? 0, 'total' => $cashResultCount]) }}</p>
                 @endif
                 @if($overviewDetails)@include('filament.pages.finance-cash-movement-entries', ['details' => $overviewDetails])@endif
             @elseif($overviewDetails)

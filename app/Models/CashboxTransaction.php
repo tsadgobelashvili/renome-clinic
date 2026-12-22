@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\SerializesCashboxWrites;
+use App\Services\CashboxCorrection;
 use App\Services\ExpenseDimensions;
 use App\Support\Currency;
 use Illuminate\Database\Eloquent\Builder;
@@ -11,6 +13,8 @@ use Illuminate\Validation\ValidationException;
 
 class CashboxTransaction extends Model
 {
+    use SerializesCashboxWrites;
+
     public const TYPE_LABELS = [
         'cash_transfer_out' => 'ქეშის გადატანა — გასვლა',
         'cash_transfer_in' => 'ქეშის გადატანა — შემოსვლა',
@@ -68,7 +72,8 @@ class CashboxTransaction extends Model
             if ($transaction->exists && filled($transaction->cash_transfer_id)) {
                 throw ValidationException::withMessages(['amount' => 'Cash transfer movement is immutable.']);
             }
-            if ($transaction->type !== 'patient_payment' && $transaction->exists && $transaction->day()->where('status', 'closed')->exists()) {
+            if (! CashboxCorrection::active() && ! $transaction->cash_transfer_id
+                && CashboxDay::whereIn('id', array_filter([$transaction->cashbox_day_id, $transaction->getRawOriginal('cashbox_day_id')]))->where('status', 'closed')->exists()) {
                 throw ValidationException::withMessages(['amount' => 'დახურული დღის მოძრაობის შეცვლა შეუძლებელია.']);
             }
 
@@ -79,6 +84,9 @@ class CashboxTransaction extends Model
 
         static::deleting(function (CashboxTransaction $transaction): void {
             $transaction->guardRsCash();
+            if (! CashboxCorrection::active() && $transaction->day()->where('status', 'closed')->exists()) {
+                throw ValidationException::withMessages(['amount' => __('cashbox.correction_required')]);
+            }
             if (filled($transaction->cash_transfer_id)) {
                 throw ValidationException::withMessages(['amount' => 'Cash transfer movement cannot be deleted.']);
             }

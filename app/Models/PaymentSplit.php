@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use App\Enums\PaymentMethod;
+use App\Models\Concerns\SerializesCashboxWrites;
+use App\Services\CashboxCorrection;
 use App\Support\Currency;
 use App\Support\Money;
 use Illuminate\Database\Eloquent\Model;
@@ -11,6 +13,8 @@ use Illuminate\Validation\ValidationException;
 
 class PaymentSplit extends Model
 {
+    use SerializesCashboxWrites;
+
     protected $fillable = ['payment_id', 'payment_method', 'amount', 'currency', 'exchange_rate'];
 
     protected function casts(): array
@@ -21,6 +25,7 @@ class PaymentSplit extends Model
     protected static function booted(): void
     {
         static::saving(function (PaymentSplit $split): void {
+            $split->guardClosedCashDay();
             $split->amount = Money::decimal($split->getAttributes()['amount'] ?? 0);
             $split->payment_method = Payment::normalizeMethod($split->payment_method);
             $paymentCurrency = $split->payment()->value('currency');
@@ -51,11 +56,21 @@ class PaymentSplit extends Model
         static::deleted(function (PaymentSplit $split): void {
             $split->audit('split_deleted', $split->auditValues(), null);
         });
+        static::deleting(fn (PaymentSplit $split) => $split->guardClosedCashDay());
     }
 
     public function payment(): BelongsTo
     {
         return $this->belongsTo(Payment::class);
+    }
+
+    private function guardClosedCashDay(): void
+    {
+        if (! CashboxCorrection::active() && $this->payment()->where('is_historical', false)
+            ->whereExists(fn ($q) => $q->selectRaw('1')->from('cashbox_days')->where('status', 'closed')
+                ->whereRaw('DATE(cashbox_days.date) = DATE(payments.payment_date)'))->exists()) {
+            throw ValidationException::withMessages(['splits' => __('cashbox.correction_required')]);
+        }
     }
 
     private function auditValues(): array

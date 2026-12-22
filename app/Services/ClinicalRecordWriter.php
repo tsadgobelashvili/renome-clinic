@@ -85,12 +85,14 @@ final class ClinicalRecordWriter
                 $this->reject('procedures', 'duplicate');
             }
             // Explicit links reconcile only these source items; matching dates/teeth never deduplicates.
+            $therapySources = app(ClinicalTherapySources::class);
+            $doctorIdentity = $data['treating_employee_id'] ? 'employee:'.$data['treating_employee_id'] : $data['doctor_id'];
             $sources = [];
             foreach ($procedures as &$procedure) {
                 if (! $id = $procedure['source_visit_item_id']) { continue; }
                 abort_unless(auth()->user()?->isOwner() || auth()->user()?->hasClinicalAccess(),403);
-                $source = app(ClinicalTherapySources::class)->eligible($data['patient_id'])->where('i.id', $id)->lockForUpdate()->first(['i.id', 'v.doctor_id', 'v.visit_date']);
-                if (! $source || (int) $source->doctor_id !== $data['doctor_id'] || substr($source->visit_date, 0, 10) !== $procedure['details']['treatment_date']
+                $source = $therapySources->eligible($data['patient_id'], $doctorIdentity)->where('i.id', $id)->lockForUpdate()->first(['i.id', 'v.doctor_id', 'v.visit_date']);
+                if (! $source || ! $therapySources->matchesDoctor($source->doctor_id, $doctorIdentity) || substr($source->visit_date, 0, 10) !== $procedure['details']['treatment_date']
                     || isset($sources[$id]) || \App\Models\ClinicalProcedure::where('source_visit_item_id', $id)->when($record, fn ($q) => $q->where('clinical_record_id', '!=', $record->id))->exists()) {
                     $this->reject('procedures', 'therapy_link_invalid');
                 }
@@ -109,7 +111,7 @@ final class ClinicalRecordWriter
                 if (!$visitId = $procedure['details']['source_visit_id'] ?? null) continue;
                 abort_unless(auth()->user()?->isOwner(),403);
                 $visit = \App\Models\Visit::lockForUpdate()->find($visitId);
-                if (!$visit || $procedure['direction'] !== 'therapy' || $procedure['source_visit_item_id'] || $visit->patient_id !== $data['patient_id'] || $visit->doctor_id !== $data['doctor_id']
+                if (!$visit || $procedure['direction'] !== 'therapy' || $procedure['source_visit_item_id'] || $visit->patient_id !== $data['patient_id'] || ! $therapySources->matchesDoctor($visit->doctor_id, $doctorIdentity)
                     || $visit->cancelled_at || $visit->visit_type !== 'treatment' || $visit->visit_date->toDateString() !== $procedure['details']['treatment_date']
                     || !in_array('therapy',$visit->doctor->specialties ?? [],true) || $visit->treatmentCaseItems()->exists() || isset($visitSources[$visitId])
                     || \App\Models\ClinicalProcedure::where('details->source_visit_id',$visitId)->when($record,fn ($q)=>$q->where('clinical_record_id','!=',$record->id))->exists()) $this->reject('procedures','therapy_link_invalid');

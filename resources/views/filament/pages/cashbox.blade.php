@@ -38,7 +38,7 @@
 
     <div class="flex items-center justify-between text-sm">
         <span>{{ $day->date->format('d.m.Y') }}</span>
-        <x-filament::badge :color="$day->status === 'open' ? 'success' : 'gray'">{{ $day->status === 'open' ? 'ღია' : 'დახურული' }}</x-filament::badge>
+        <x-filament::badge :color="$day->status === 'open' ? 'success' : 'gray'">{{ $day->automatically_closed ? __('cashbox.automatic_closing') : ($day->status === 'open' ? 'ღია' : 'დახურული') }}</x-filament::badge>
     </div>
 
     {{ $this->table }}
@@ -56,7 +56,13 @@
                 <tbody class="divide-y divide-gray-100 dark:divide-white/10">
                 @foreach ($history as $row)
                     <tr>
-                        <td class="p-3">{{ $row['day']->date->format('d.m.y') }}</td>
+                        <td class="p-3">
+                            @if ($row['day']->status === 'closed')
+                                <a class="font-medium text-primary-600 underline underline-offset-2" href="{{ \App\Filament\Pages\Cashbox::getUrl(['date' => $row['day']->date->toDateString()]) }}">{{ $row['day']->date->format('d.m.y') }}</a>
+                            @else
+                                {{ $row['day']->date->format('d.m.y') }}
+                            @endif
+                        </td>
                         @foreach ([
                             $row['summary']['opening'],
                             $row['summary']['cashIncomeByCurrency'],
@@ -76,7 +82,7 @@
                             <div>{{ $row['day']->closer?->name ?? '—' }}</div>
                             <div class="text-gray-500">{{ $row['day']->closed_at?->timezone(config('app.timezone'))->format('d.m.Y H:i') ?? '—' }}</div>
                         </td>
-                        <td class="p-3">{{ $row['day']->status === 'open' ? 'ღია' : 'დახურული' }}</td>
+                        <td class="p-3">{{ $row['day']->automatically_closed ? __('cashbox.automatic_closing') : ($row['day']->status === 'open' ? 'ღია' : 'დახურული') }}</td>
                     </tr>
                     @if ($row['day']->status === 'closed')
                         <tr>
@@ -123,4 +129,15 @@
             </table>
         </div>
     </section>
+    @if ($closingAudits->isNotEmpty())
+        <section class="space-y-2 text-xs">
+            <h2 class="font-semibold">{{ __('cashbox.audit_history') }}</h2>
+            @foreach ($closingAudits as $audit)
+                <details class="rounded border border-gray-200 p-2 dark:border-white/10">
+                    <summary>{{ $audit->created_at->timezone('Asia/Tbilisi')->format('d.m.Y H:i') }} · {{ $audit->action }} · {{ $audit->user?->name ?? __('cashbox.automatic_closing') }} · {{ $audit->reason }}</summary>
+                    <pre class="mt-2 overflow-auto whitespace-pre-wrap">{{ json_encode(['before' => $audit->before_values, 'after' => $audit->after_values], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) }}</pre>
+                </details>
+            @endforeach
+        </section>
+    @endif
 </x-filament-panels::page>

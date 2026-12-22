@@ -1,0 +1,27 @@
+<?php
+
+return [
+    'automatic_closing' => 'Automatic closing',
+    'correction_required' => 'Use the Owner correction workflow for a closed cash day.',
+    'reason_required' => 'Enter a reason for the historical cash correction.',
+    'manual_review_required' => 'An affected manual closing has a discrepancy or changed carry-forward. Explicit Owner review is required; counted cash will not be changed automatically.',
+    'inconsistent_balance' => 'The correction would produce a negative or inconsistent cash balance. Review the source records.',
+    'invalid_carry' => 'The correction would invalidate counted cash, a transfer or the chosen carry-forward. Review the closing explicitly.',
+    'invalid_allocation' => 'The correction would leave insufficient accumulated cash for an existing Cash Addition or withdrawal.',
+    'closed_required' => 'Select a closed cash day for correction.',
+    'closed_required_open' => 'Cash Addition requires an open cash day.',
+    'correction_reason' => 'Correction reason',
+    'review_manual_closing' => 'I have reviewed affected manual counts, discrepancies and carry-forward decisions.',
+    'review_help' => 'Original counts and discrepancies remain in the audit history. No physical cash is changed automatically.',
+    'correct_closing' => 'Review / correct closing',
+    'audit_history' => 'Closing audit history',
+    'actual_closing_balance' => 'Counted cash GEL',
+    'actual_closing_balance_usd' => 'Counted cash USD',
+    'carry_forward_balance' => 'Chosen carry-forward GEL',
+    'carry_forward_balance_usd' => 'Chosen carry-forward USD',
+    'notes' => 'Notes',
+    'expected' => 'Expected',
+    'counted' => 'Counted',
+    'difference' => 'Difference',
+    'carry' => 'Carry-forward',
+];

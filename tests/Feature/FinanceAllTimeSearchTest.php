@@ -130,3 +130,57 @@ test('overview revenue card and exchange searches preserve period figures and re
     $page->set('overviewSearch','')->assertViewHas('figures',$figures);
     expect($page->viewData($key))->toHaveCount(1);
 })->with(['revenue','card','cash_outflow']);
+
+test('cash result count follows all-time filtered rows on every page including zero results and clearing', function () {
+    for ($i=0; $i<55; $i++) financeSearchExpense(Carbon::parse('2024-01-01')->addMinutes($i)->toDateTimeString(), 'CountNeedle '.$i);
+    financeSearchExpense('2026-12-17 10:00:00', 'Period only', 7);
+    $records = DB::table('finance_transactions')->orderBy('id')->get()->toJson();
+    $page = financeSearchPeriod(Livewire::test(Finance::class))->call('selectOverviewCard','cash');
+    $unchanged = [];
+    foreach (['figures','liquidity','cashMovementTotals'] as $key) {
+        $unchanged[$key] = json_encode($page->viewData($key));
+    }
+    expect($page->viewData('cashResultCount'))->toBe(1);
+    $page->set('overviewSearch','CountNeedle');
+    $seen = [];
+    foreach ([1=>25, 2=>25, 3=>5] as $number=>$size) {
+        $page->call('setPage',$number,'overviewPage');
+        $details = $page->viewData('overviewDetails');
+        expect($details)->toHaveCount($size)->and($page->viewData('cashResultCount'))->toBe(55);
+        foreach ($unchanged as $key=>$snapshot) expect(json_encode($page->viewData($key)))->toBe($snapshot);
+        $page->assertSee(__('finance-overview.cash_page', ['page'=>$number,'from'=>$details->firstItem(),'to'=>$details->lastItem(),'total'=>55]));
+        foreach ($details as $row) $seen[] = $row->entry_key;
+    }
+    expect(array_unique($seen))->toHaveCount(55);
+    $page->set('overviewSearch','NoSuchCashResult');
+    expect($page->viewData('cashResultCount'))->toBe(0)->and($page->viewData('overviewDetails'))->toHaveCount(0);
+    $page->assertSet('paginators.overviewPage',1)
+        ->assertSee(__('finance-overview.cash_page', ['page'=>1,'from'=>0,'to'=>0,'total'=>0]));
+    $page->set('overviewSearch','CountNeedle')->call('setPage',3,'overviewPage')->set('overviewSearch','');
+    expect($page->viewData('cashResultCount'))->toBe(1)->and($page->viewData('overviewDetails'))->toHaveCount(1);
+    $page->assertSet('paginators.overviewPage',1)->assertSet('dateFrom','2026-12-10')->assertSet('dateUntil','2026-12-17');
+    foreach ($unchanged as $key=>$snapshot) expect(json_encode($page->viewData($key)))->toBe($snapshot);
+    expect(DB::table('finance_transactions')->orderBy('id')->get()->toJson())->toBe($records);
+});
+
+test('cash result count preserves currency business direction type and classification filters', function () {
+    for ($i=0; $i<5; $i++) financeSearchExpense('2024-01-01 10:00:00','FilterNeedle '.$i);
+    financeSearchExpense('2024-01-01 10:00:00','FilterNeedle USD',10,'USD');
+    $otherCategory = financeSearchExpense('2024-01-01 10:00:00','FilterNeedle different category');
+    DB::table('finance_transactions')->where('id',$otherCategory)->update(['category'=>'rent']);
+    $income = financeSearchExpense('2024-01-01 10:00:00','FilterNeedle inflow');
+    DB::table('finance_transactions')->where('id',$income)->update(['type'=>'income']);
+    DB::table('partner_finance_transactions')->insert(['source'=>'israeli','type'=>'expense','transacted_at'=>'2024-01-01 10:00:00',
+        'from_account'=>'cash','currency'=>'GEL','amount'=>10,'category'=>'test_search','notes'=>'FilterNeedle Israeli']);
+    $page = financeSearchPeriod(Livewire::test(Finance::class))->call('selectOverviewCard','cash')
+        ->set('businessSource','clinic')->set('cashDirection','outflow')->set('overviewCurrency','GEL')
+        ->set('overviewType','expense')->set('overviewClassification','test_search')->set('overviewSearch','FilterNeedle');
+    expect($page->viewData('cashResultCount'))->toBe(5)->and($page->viewData('overviewDetails'))->toHaveCount(5);
+    foreach ($page->viewData('overviewDetails') as $row) {
+        expect($row->business_source)->toBe('clinic')->and($row->currency)->toBe('GEL')
+            ->and($row->metric)->toBe('outflow')->and($row->detail_type)->toBe('expense')->and($row->detail_category)->toBe('test_search');
+    }
+    $page->set('overviewSearch','')->assertSet('businessSource','clinic')->assertSet('cashDirection','outflow')
+        ->assertSet('overviewCurrency','GEL')->assertSet('overviewType','expense')->assertSet('overviewClassification','test_search');
+    expect($page->viewData('cashResultCount'))->toBe(0);
+});

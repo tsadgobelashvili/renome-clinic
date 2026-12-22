@@ -21,3 +21,9 @@ Schedule::command('backup:monitor')->dailyAt('04:00')
     ->when(fn (): bool => (bool) config('backup.enabled'))->withoutOverlapping(360);
 
 Schedule::command('rs:imports-prune')->dailyAt('04:30')->withoutOverlapping();
+
+// Check due dates each minute so downtime is recovered at the next scheduler tick.
+// The first current-day close is due at 23:59 Asia/Tbilisi; earlier dates are caught up in order.
+Schedule::command('cashbox:close-due')->everyMinute()->timezone('Asia/Tbilisi')
+    ->when(fn (): bool => (bool) config('cashbox.automatic_closing_enabled'))
+    ->withoutOverlapping(60);
