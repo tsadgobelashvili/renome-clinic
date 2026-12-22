@@ -213,6 +213,7 @@ final class ClinicalRecordWriter
             $unchangedQuantities = $priorProcedure && collect(['quantity','upper_quantity','lower_quantity'])->every(fn ($key) => ($input[$key] ?? null) == ($priorProcedure->details[$key] ?? null));
             $input=\App\Support\ClinicalJawQuantities::normalize($type,$input,$unchangedQuantities);
             $rules = ['source_visit_id'=>'nullable|integer|min:1', 'source_confirmed'=>'nullable|boolean', 'treatment_date' => 'required|date_format:Y-m-d|before_or_equal:today', 'type' => ['required', Rule::in(ClinicalCatalog::PROCEDURES[$direction])], 'notes' => 'nullable|string|max:5000'];
+            if ($direction === 'orthopedics') $rules += ['shade'=>'nullable|string|max:150', 'cement'=>'nullable|string|max:300'];
             if(in_array($type,['implantation','zirconia','temporary_crown'],true)) $rules += ['jaw_mode'=>'nullable|boolean','upper_quantity'=>'nullable|integer|min:1|max:1000','lower_quantity'=>'nullable|integer|min:1|max:1000'];
             $rules += match ($type) {
                 'extraction' => ['teeth' => 'required|array|min:1|max:52', 'teeth.*' => ['required', 'distinct', Rule::in(array_keys(ClinicalCatalog::teeth()))]],

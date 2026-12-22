@@ -55,7 +55,7 @@ final class ClinicalRecordExport
             if (!hash_equals($context['fingerprint'],$data['fingerprint'])) throw ValidationException::withMessages(['fingerprint'=>__('clinical.conflict')]);
             $replace = function ($value) use (&$replace,$context,$data) {
                 if (is_array($value)) {
-                    foreach ($value as $key=>$item) $value[$key]=in_array($key,['manufacturer_name','graft_name'],true) ? $item : $replace($item);
+                    foreach ($value as $key=>$item) $value[$key]=in_array($key,['manufacturer_name','graft_name','shade','cement'],true) ? $item : $replace($item);
                     return $value;
                 }
                 return is_string($value) && isset($context['texts'][hash('sha256',$value)]) ? $data['translations'][hash('sha256',$value)] : $value;

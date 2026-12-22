@@ -50,6 +50,15 @@ final class ClinicalHistoryPresentation
             if (filled($d['notes'] ?? null)) $notes[] = $d['notes'];
             if ($notes) $details[] = $t('notes').$original.': '.implode('; ', array_unique($notes));
             $displayDetails = [];
+            if (in_array($procedure['direction'] ?? $raw['direction'] ?? null, ['orthopedics', __('clinical.directions.orthopedics', [], 'ka'), __('clinical.directions.orthopedics', [], 'en')], true)) {
+                foreach (['shade','cement'] as $field) {
+                    if (filled($d[$field] ?? null)) {
+                        $line = $t($field).': '.$d[$field];
+                        $details[] = $line;
+                        $displayDetails[] = $line;
+                    }
+                }
+            }
             if (($procedure['type'] ?? null) === 'implantation' && filled($d['manufacturer_name'] ?? null)) {
                 $displayDetails[] = $t('manufacturer').': '.$d['manufacturer_name'];
             }

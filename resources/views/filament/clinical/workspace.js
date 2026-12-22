@@ -146,6 +146,7 @@
         date(value) { return value ? value.slice(0,10).split('-').reverse().join('.') : '—'; },
         location(row) { return (row.teeth || []).join(', ') || this.config.labels.jaws[row.jaw] || this.config.labels.sides[row.side] || row.location || [...new Set((row.lab_links || []).map(l => this.config.labels.jaws[l.jaw]).filter(Boolean))].join(', ') || '—'; },
         materials(row) { return [...new Map([row.material, ...(row.lab_links || []).map(link => link.material)].filter(Boolean).map(material => material.trim()).filter(Boolean).map(material => [material.toLocaleLowerCase(), material])).values()]; },
+        orthopedicDetails(row) { return row.direction === 'orthopedics' ? ['shade','cement'].filter(key => String(row[key] || '').trim()).map(key => ({label:this.config.labels[key],value:row[key]})) : []; },
         details(row) { return [[row.upper_quantity ? (this.config.labels.short_upper||'Upper')+' '+row.upper_quantity : '',row.lower_quantity ? (this.config.labels.short_lower||'Lower')+' '+row.lower_quantity : ''].filter(Boolean).join(', '),row.manufacturer_name || this.config.options.find(o => Number(o.id) === Number(row.manufacturer_id))?.name, row.graft_name || this.config.options.find(o => Number(o.id) === Number(row.graft_id))?.name, ...this.materials(row), row.diameter ? 'Ø'+row.diameter : '', row.length ? row.length+' mm' : '', row.description, row.notes].filter(Boolean).join(' · '); },
     };
 })
