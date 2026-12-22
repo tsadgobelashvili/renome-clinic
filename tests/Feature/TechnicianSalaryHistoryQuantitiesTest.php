@@ -78,7 +78,8 @@ test('history uses saved quantities even after source laboratory quantities chan
 });
 
 test('fixed payments and missing historical items have explicit labels and retain existing warnings', function () {
-    ($this->payout)(['salary_type' => 'fixed', 'salary_month' => '2026-09']);
+    ($this->payout)(['salary_type' => 'fixed', 'salary_month' => '2026-09',
+        'created_at' => \Illuminate\Support\Carbon::parse(config('technician_salary.finance_warning_from'))]);
     ($this->payout)(['actual_paid_gel' => null]);
     $html = ($this->history)();
     expect($html)->toContain('ფიქსირებული ხელფასი', 'მონაცემები არ არის', __('employees.salary.finance_unlinked_review'));
@@ -200,4 +201,42 @@ test('rendering many payouts has bounded eager loaded queries and performs no wr
 
 test('empty history retains the empty state spanning all columns', function () {
     expect(($this->history)())->toContain('colspan="6"', __('employees.salary.no_history'));
+});
+
+test('historical payouts hide missing finance warnings even with later payment dates or edits', function () {
+    $cutoff = \Illuminate\Support\Carbon::parse(config('technician_salary.finance_warning_from'));
+    $settlement = ($this->payout)([
+        'salary_type' => 'fixed', 'salary_month' => '2027-01',
+        'created_at' => $cutoff->copy()->subSecond(), 'updated_at' => $cutoff->copy()->addDay(),
+        'settled_at' => $cutoff->copy()->addDay(),
+    ]);
+    $before = $settlement->fresh()->toArray();
+    expect(($this->history)())->not->toContain(__('employees.salary.finance_unlinked_review'));
+    expect($settlement->fresh()->toArray())->toBe($before)
+        ->and(DB::table('finance_transactions')->count())->toBe(0);
+});
+
+test('new missing finance warnings use creation time including the exact cutoff regardless of salary and payment dates', function (int $seconds) {
+    $cutoff = \Illuminate\Support\Carbon::parse(config('technician_salary.finance_warning_from'));
+    ($this->payout)([
+        'salary_type' => 'fixed', 'salary_month' => '2020-01', 'settled_at' => '2020-01-31 12:00:00',
+        'created_at' => $cutoff->copy()->addSeconds($seconds),
+    ]);
+    expect(($this->history)())->toContain(__('employees.salary.finance_unlinked_review'));
+    expect(DB::table('finance_transactions')->count())->toBe(0);
+})->with(['at cutoff' => 0, 'after cutoff' => 1]);
+
+test('new payouts with a financial link and cancelled payouts do not show missing finance warnings', function () {
+    $created = \Illuminate\Support\Carbon::parse(config('technician_salary.finance_warning_from'))->addSecond();
+    $linked = ($this->payout)(['salary_type' => 'fixed', 'created_at' => $created]);
+    // Synthetic linked expense, inserted without triggering financial movements.
+    DB::table('finance_transactions')->insert([
+        'employee_salary_settlement_id' => $linked->id, 'type' => 'expense',
+        'category' => 'salary', 'transaction_date' => '2026-09-07 12:00:00',
+        'amount' => 100, 'currency' => 'GEL', 'payment_method' => 'cash',
+    ]);
+    ($this->payout)(['salary_type' => 'fixed', 'created_at' => $created, 'status' => 'undone']);
+    $before = DB::table('finance_transactions')->get()->toArray();
+    expect(($this->history)())->not->toContain(__('employees.salary.finance_unlinked_review'));
+    expect(DB::table('finance_transactions')->get()->toArray())->toEqual($before);
 });

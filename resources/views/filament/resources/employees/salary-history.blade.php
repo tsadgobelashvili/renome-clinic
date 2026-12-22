@@ -25,7 +25,10 @@
                             @endif
                         </td>
                         <td>{{ __('employees.salary.'.$settlement->status) }}
-                            @if ($settlement->salary_type === 'fixed' && $settlement->status === 'confirmed' && $settlement->financeExpense === null)
+                            @if ($settlement->salary_type === 'fixed' && $settlement->status === 'confirmed'
+                                && $settlement->created_at !== null
+                                && $settlement->created_at->greaterThanOrEqualTo(\Illuminate\Support\Carbon::parse(config('technician_salary.finance_warning_from')))
+                                && $settlement->financeExpense === null)
                                 <div class="text-xs text-warning-600">{{ __('employees.salary.finance_unlinked_review') }}</div>
                             @endif
                             @if ($settlement->actual_paid_gel !== null)
