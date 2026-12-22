@@ -11,6 +11,11 @@ return [
     'phone' => 'ტელეფონი', 'active' => 'აქტიური', 'linked_user' => 'მიბმული მომხმარებელი',
     'delete_blocked' => 'თანამშრომელს აქვს სამუშაო ისტორია. წაშლის ნაცვლად გახადეთ არააქტიური.',
     'salary' => [
+        'work_quantities' => 'სამუშაოების რაოდენობა',
+        'fixed_payment_label' => 'ფიქსირებული ხელფასი',
+        'quantities_unavailable' => 'მონაცემები არ არის',
+        'quantity_unit' => 'ერთ.',
+        'included_quantities_note' => 'ჩართული სამუშაოების ისტორიული რაოდენობა; არ ნიშნავს ახლად გადახდილ ერთეულებს. ნაწილობრივი გადახდა და კრედიტები იხილეთ დეტალებში.',
         'material_credit' => 'წინა PMMA-ის ჩათვლა',
         'material_carry_reduction' => 'ჩანაცვლებული გადაუხდელი PMMA-ის ნაშთი: −:amount GEL',
         'material_overpayment' => 'ზედმეტად გადახდილი: :amount GEL — ავტომატურად არ ჩამოიჭრება',

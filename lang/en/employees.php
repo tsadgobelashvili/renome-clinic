@@ -11,6 +11,11 @@ return [
     'phone' => 'Phone', 'active' => 'Active', 'linked_user' => 'Linked user',
     'delete_blocked' => 'This employee has operational history. Deactivate the employee instead of deleting them.',
     'salary' => [
+        'work_quantities' => 'Work quantities',
+        'fixed_payment_label' => 'Fixed salary',
+        'quantities_unavailable' => 'Data unavailable',
+        'quantity_unit' => 'units',
+        'included_quantities_note' => 'Historical included quantities, not newly paid units. See details for partial payments and credits.',
         'material_credit' => 'prior PMMA credit',
         'material_carry_reduction' => 'Superseded unpaid PMMA carry: −:amount GEL',
         'material_overpayment' => 'Overpaid: :amount GEL — no automatic recovery',
