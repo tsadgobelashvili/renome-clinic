@@ -43,13 +43,13 @@
             if (syncPending) syncPending(this.dirty, this.draftBackup);
         },
         reset(direction = 'surgery') { this.editing = null; this.draft = {direction, type: '', treatment_date: this.config.treatmentDate || '', _default_date: this.config.treatmentDate || '', teeth: [], lab_links: [], implant_overrides: [], notes: ''}; this.error = ''; this.syncDraft(); this.$nextTick(() => this.syncDraft()); },
-        changeDirection(direction) { this.draft.direction = direction; this.draft.type = ''; this.error = ''; if(this.config.jawQuantities){for(const key of ['upper_quantity','lower_quantity','quantity','jaw_mode','_clinical_jaw_state','_clinical_had_jaws','_clinical_manual_quantity'])delete this.draft[key];} },
+        changeDirection(direction) { if (this.editing === null && direction !== this.draft.direction) delete this.draft.shade; this.draft.direction = direction; this.draft.type = ''; this.error = ''; if(this.config.jawQuantities){for(const key of ['upper_quantity','lower_quantity','quantity','jaw_mode','_clinical_jaw_state','_clinical_had_jaws','_clinical_manual_quantity'])delete this.draft[key];} },
         visibleDirections() { return this.config.directions || {}; },
         availableProcedures() { const all=this.config.procedures?.[this.draft.direction] || {}; if(this.draft.direction !== 'orthopedics')return all; const allowed=['zirconia','temporary_crown','denture','implant_denture']; if(this.editing !== null)allowed.push(this.draft.type); return Object.fromEntries(Object.entries(all).filter(([k])=>allowed.includes(k))); },
         isCrown() { return ['zirconia','temporary_crown'].includes(this.draft.type); },
         isDenture() { return ['denture','implant_denture'].includes(this.draft.type); },
         stage(type) { return ['temporary_fixation','temporary_crown'].includes(type) ? 'temporary' : 'permanent'; },
-        procedureChanged() { this.error = ''; if(this.config.jawQuantities && this.editing === null){for(const key of ['upper_quantity','lower_quantity','quantity','_clinical_jaw_state','_clinical_had_jaws','_clinical_manual_quantity'])delete this.draft[key];this.draft.jaw_mode=this.draft.type==='implantation';} if(this.draft.type!=='implantation')delete this.draft.jaw_mode; if(this.isDenture()){delete this.draft.upper_quantity;delete this.draft.lower_quantity;} this.syncToothQuantity(); this.jawQuantitiesChanged(); },
+        procedureChanged() { if (this.editing === null) delete this.draft.shade; this.error = ''; if(this.config.jawQuantities && this.editing === null){for(const key of ['upper_quantity','lower_quantity','quantity','_clinical_jaw_state','_clinical_had_jaws','_clinical_manual_quantity'])delete this.draft[key];this.draft.jaw_mode=this.draft.type==='implantation';} if(this.draft.type!=='implantation')delete this.draft.jaw_mode; if(this.isDenture()){delete this.draft.upper_quantity;delete this.draft.lower_quantity;} this.syncToothQuantity(); this.jawQuantitiesChanged(); },
         needsLocation() { return ['sinus_lift','augmentation'].includes(this.draft.type) || this.isDenture() || this.draft.direction === 'orthopedics' && !this.isCrown() && !(this.isFixation() && this.draft.lab_links.length); },
         usesJawQuantities() { return ['implantation','zirconia','temporary_crown'].includes(this.draft.type); },
         hasJawQuantities() { return [this.draft.upper_quantity,this.draft.lower_quantity].some(v=>v!==undefined && v!==null && v!==''); },
@@ -98,6 +98,7 @@
                 identity = confirm(this.config.labels.association_confirm + '\n' + this.config.patientName + ' ↔ ' + job.patient_name + '\n' + job.material + ' · ' + this.remaining(job));
                 if (!identity) return;
             }
+            if (this.editing === null || !Object.prototype.hasOwnProperty.call(this.draft, 'shade')) this.draft.shade = job.shade ?? '';
             const quantity = this.remaining(job); this.draft.type = this.suggestedType(job); this.draft.direction = 'orthopedics';
             this.draft.material = job.material; this.draft.quantity = quantity + (this.config.jawQuantities ? this.draft.lab_links.reduce((n,l)=>n+Number(l.quantity||0),0) : 0); this.draft.jaw = job.jaw || ''; this.error = '';
             this.draft.lab_links.push({lab_main_work_id: job.id, patient_name: job.patient_name, doctor_name: job.doctor_name, material: job.material, jaw: job.jaw || '', quantity, notes: '', identity_confirmed: identity, confirmed: false});

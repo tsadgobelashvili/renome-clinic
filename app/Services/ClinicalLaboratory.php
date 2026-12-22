@@ -17,7 +17,7 @@ final class ClinicalLaboratory
         if(auth()->user()?->isClinicalUser() && $patientId)\Illuminate\Support\Facades\Gate::authorize('view',\App\Models\Patient::findOrFail($patientId));
         if (!$manual && !$patientId) return [];
         $patient = !$manual && $patientId ? \App\Models\Patient::findOrFail($patientId) : null;
-        $query = LabMainWork::query()->select(['id','lab_case_id','material','quantity'])
+        $query = LabMainWork::query()->select(['id','lab_case_id','material','quantity','shade'])
             ->whereHas('labCase', fn ($q) => $q->whereIn('status', ['open', 'completed'])
                 ->when($doctorId, fn ($q) => $employeeId ? $q->where('assistant_employee_id',$employeeId) : $q->where('doctor_id',$doctorId)))
             ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('clinical_lab_associations as a')->whereColumn('a.lab_main_work_id','lab_main_works.id')->where('a.patient_id','!=',$patientId))
@@ -62,7 +62,7 @@ final class ClinicalLaboratory
         return $works->mapWithKeys(fn ($w) => [$w->id => ['id'=>$w->id,'patient_id'=>(int)$w->labCase->patient_id,'patient_name'=>$w->labCase->patient_display,
             'doctor_key'=>$w->labCase->doctor_id ?: (($w->labCase->assistantEmployee?->is_active && $w->labCase->assistantEmployee?->show_in_clinical_doctor_list) ? 'employee:'.$w->labCase->assistant_employee_id : null),
             'birth_date'=>$w->labCase->patient?->birth_date?->format('d.m.Y'),'doctor_name'=>$w->labCase->doctor_display,
-            'associated'=>(int)$associations->get($w->id) === $patientId && $patientId > 0,'material'=>__('clinical.materials.'.$w->material),'material_code'=>$w->material,'quantity'=>$w->quantity,
+            'associated'=>(int)$associations->get($w->id) === $patientId && $patientId > 0,'material'=>__('clinical.materials.'.$w->material),'material_code'=>$w->material,'quantity'=>$w->quantity,'shade'=>$w->shade,
             'suggested_type'=>$w->material === 'pmma' ? 'temporary_fixation' : 'permanent_fixation','jaw'=>null,'case_date'=>$w->labCase->case_date?->format('d.m.Y'),
             'temporary_fixed'=>(int)($used->get($w->id.'|temporary')?->total ?? 0),'permanent_fixed'=>(int)($used->get($w->id.'|permanent')?->total ?? 0),
             'remaining'=>max(0,$w->quantity-(int)($used->get($w->id.'|permanent')?->total ?? 0))]])->all();
