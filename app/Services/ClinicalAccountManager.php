@@ -16,7 +16,7 @@ final class ClinicalAccountManager
    if($user && $user->role!==User::ROLE_CLINICAL)abort(409,'არსებული ERP ანგარიშის უფლებები არ შეიცვლება.');
    $input['email']=mb_strtolower(trim($input['email']??''));
    if(User::whereRaw('LOWER(email) = ?',[$input['email']])->when($user,fn($q)=>$q->whereKeyNot($user->id))->exists())throw \Illuminate\Validation\ValidationException::withMessages(['email'=>'ელფოსტა უკვე გამოიყენება; არსებული ანგარიშის ცალკე განხილვაა საჭირო.']);
-   $data=validator($input,['enabled'=>'required|boolean','email'=>['required','email','max:255',\Illuminate\Validation\Rule::unique('users')->ignore($user?->id)],'password'=>[$user?'nullable':'required','string','min:12','max:200']])->validate();
+   $data=validator($input,['enabled'=>'required|boolean','email'=>['required','email','max:255',\Illuminate\Validation\Rule::unique('users')->ignore($user?->id)],'password'=>[$user?'nullable':'required','string','min:8','max:200']],['password.min'=>__('clinical.access_password_min'),'password.required'=>__('clinical.access_password_required'),'password.max'=>__('clinical.access_password_max')])->validate();
    if(filled($data['password']??null) && strlen($data['password'])>72)throw \Illuminate\Validation\ValidationException::withMessages(['password'=>'პაროლი არ უნდა აღემატებოდეს 72 ბაიტს.']);
    $attributes=['email'=>mb_strtolower(trim($data['email']))];
    if(filled($data['password']??null))$attributes['password']=Hash::make($data['password']);

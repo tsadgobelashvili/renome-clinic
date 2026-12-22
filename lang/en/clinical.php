@@ -1,5 +1,9 @@
 <?php
 return [
+    'access_password_help' => 'At least 8 characters. Leave blank to keep the existing account password unchanged.',
+    'access_password_min' => 'The password must contain at least 8 characters.',
+    'access_password_required' => 'A password is required for a new clinical account.',
+    'access_password_max' => 'The password must not exceed 200 characters.',
     'histories_tab' => 'Histories',
     'patients_tab' => 'Patients',
     'view_full_history' => 'View full history',
