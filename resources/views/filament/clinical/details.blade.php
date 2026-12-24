@@ -9,7 +9,7 @@
         @endif
     </div>
     <div x-show="!fullHistoryOpen">
-    @if(!empty($clinical['needs_confirmation']))<p role="status" style="margin-bottom:8px;color:#92400e">{{ __('clinical.confirm_inferred') }}</p>@endif
+    @if(!empty($clinical['source_changed']))<p role="status" style="margin-bottom:8px;color:#92400e">{{ __('clinical.source_changed') }}</p>@endif
     <div style="overflow:auto;border:1px solid #e2e8f0;border-radius:6px"><table data-clinical-details-table>
         <thead><tr><th>{{ __('clinical.date') }}</th><th>{{ __('clinical.procedure') }}</th><th>{{ __('clinical.teeth_location') }}</th><th>{{ __('clinical.quantity') }}</th></tr></thead>
         <tbody>@foreach($clinical['procedures'] as $row)<tr><td>{{ $row['date'] }}</td><td>{{ $row['procedure'] }}@foreach($row['display_details'] as $detail)<div style="font-size:11px;color:#64748b;white-space:pre-wrap">{{ $detail }}</div>@endforeach</td><td>{{ $row['location'] }}</td><td>{{ $row['quantity'] }}@if(filled($row['jaw_quantities']))<div style="font-size:11px;color:#64748b">{{ $row['jaw_quantities'] }}</div>@endif</td></tr>@endforeach</tbody>
@@ -32,7 +32,7 @@
                 <tbody>@foreach($fullHistory as $visit)@foreach($visit['procedures'] as $row)
                     <tr><td>{{ $row['date'] }}</td><td>{{ $visit['doctor'] }}</td><td>{{ $row['direction'] }}</td><td>{{ $row['procedure'] }}
                         @foreach($row['display_details'] as $detail)<div style="font-size:11px;color:#64748b;white-space:pre-wrap">{{ $detail }}</div>@endforeach
-                        @if($visit['needs_confirmation'])<div style="font-size:11px;color:#92400e">{{ __('clinical.confirm_inferred') }}</div>@endif
+                        @if(!empty($visit['source_changed']))<div style="font-size:11px;color:#92400e">{{ __('clinical.source_changed') }}</div>@endif
                     </td><td>{{ $row['location'] }}</td><td>{{ $row['quantity'] }}@if(filled($row['jaw_quantities']))<div style="font-size:11px;color:#64748b">{{ $row['jaw_quantities'] }}</div>@endif</td></tr>
                 @endforeach@endforeach</tbody>
             </table></div>

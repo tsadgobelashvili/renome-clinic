@@ -12,9 +12,8 @@ final class ClinicalHistoryPresentation
         foreach ($raw['procedures'] as $procedure) {
             $d = $procedure['details']; $links = $procedure['lab_links'];
             $label = isset($procedure['type']) ? $t('procedures.'.$procedure['type']) : $this->procedureName($procedure['label'], $language);
-            if ($forExport && !empty($procedure['inferred']) && ($procedure['suggested_type'] ?? $procedure['type'] ?? null) === 'root_canal') $label = $t('endodontics');
+            if (!empty($procedure['inferred']) && ($procedure['suggested_type'] ?? $procedure['type'] ?? null) === 'root_canal') $label = $t('endodontics');
             if (($procedure['type'] ?? null) === 'root_canal' && !empty($d['source_snapshot']['classification_inferred'])) $label = $t('endodontics');
-            if (!empty($procedure['inferred']) && !$forExport) $label .= ' ('.$t('inferred').')';
             if (!empty($procedure['source_changed'])) $label .= ' ('.$t('source_changed').')';
             $teeth = $d['teeth'] ?? []; $location = is_array($teeth) ? implode(', ', $teeth) : $teeth;
             if (blank($location)) {
@@ -70,7 +69,7 @@ final class ClinicalHistoryPresentation
             $rows[] = ['date' => isset($d['treatment_date']) ? \Carbon\Carbon::parse($d['treatment_date'])->format('d.m.Y') : $raw['date'], 'procedure' => $label, 'location' => filled($location) ? $location : '—', 'quantity' => $quantity, 'details' => $details, 'display_details' => $displayDetails, 'jaw_quantities' => $jaws,
                 'provenance' => $forExport && !empty($procedure['inferred']) ? $t('derived_visit_provenance') : null];
         }
-        return ['needs_confirmation'=>collect($raw['procedures'])->contains(fn ($p) => !empty($p['inferred']) || !empty($p['source_changed'])), 'patient'=>$raw['patient'], 'doctor'=>$raw['doctor'], 'date'=>$raw['date'], 'procedures'=>$rows,
+        return ['source_changed'=>collect($raw['procedures'])->contains(fn ($p) => !empty($p['source_changed'])), 'needs_confirmation'=>collect($raw['procedures'])->contains(fn ($p) => !empty($p['inferred']) || !empty($p['source_changed'])), 'patient'=>$raw['patient'], 'doctor'=>$raw['doctor'], 'date'=>$raw['date'], 'procedures'=>$rows,
             'notes'=>filled($raw['notes'] ?? null) ? $raw['notes'] : null, 'recommendations'=>filled($raw['recommendations'] ?? null) ? $raw['recommendations'] : null];
     }
 
