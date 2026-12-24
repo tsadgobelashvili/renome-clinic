@@ -33,7 +33,7 @@ final class ClinicalHistoryExportService
             unset($visit['patient']); $visits[] = $visit;
         }
         $name = $language === 'en' ? trim(($patient->first_name_latin ?: $patient->first_name).' '.($patient->last_name_latin ?: $patient->last_name)) : $patient->full_name;
-        return ['language'=>$language, 'patient'=>['name'=>$name,'number'=>$patient->formatted_patient_number,'birth_date'=>$patient->birth_date?->format('d.m.Y')],
+        return ['filename_name'=>app(ClinicalExportNames::class)->resolve($patient)['name'], 'language'=>$language, 'patient'=>['name'=>$name,'number'=>$patient->formatted_patient_number,'birth_date'=>$patient->birth_date?->format('d.m.Y')],
             'visits'=>$visits, 'labels'=>\Illuminate\Support\Arr::only(__('clinical', [], $language), ['title','clinic_identity','patient','history_number','birth_date','pdf_doctor','pdf_date','address','telephone','period','procedure','teeth_location','quantity','material_details','notes','recommendations','original_text','signature','empty_history','page']), 'period'=>$options['period'], 'from'=>$options['from'] ?? null, 'until'=>$options['until'] ?? null];
     }
 
@@ -70,7 +70,11 @@ final class ClinicalHistoryExportService
             $canvas->line($start,800,min($start+200,530),800,[.4,.45,.5],.5);
         });
         $engine->getCanvas()->page_text(460,815,$data['labels']['page'].' {PAGE_NUM} / {PAGE_COUNT}',$engine->getFontMetrics()->getFont($font['family']),8,[.35,.4,.45]);
-        return response($pdf->output(),200,['Content-Type'=>'application/pdf','Content-Disposition'=>'attachment; filename="clinical-treatment-history-'.$data['language'].'.pdf"',
+        $name = preg_replace('/[^\p{Latin}\p{M}\d\s.\x{2019}\x{0027}-]/u', '', $data['filename_name'] ?? $data['patient']['name']);
+        $name = mb_substr(trim(preg_replace('/\s+/u', ' ', $name), ' .-'), 0, 160);
+        $filename = ($name !== '' ? $name.' - ' : '').'History.pdf';
+        $disposition = \Symfony\Component\HttpFoundation\HeaderUtils::makeDisposition('attachment', $filename, \Illuminate\Support\Str::ascii($filename));
+        return response($pdf->output(),200,['Content-Type'=>'application/pdf','Content-Disposition'=>$disposition,
             'Cache-Control'=>'private, no-store, max-age=0','Pragma'=>'no-cache','X-Content-Type-Options'=>'nosniff']);
     }
 

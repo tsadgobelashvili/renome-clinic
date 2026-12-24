@@ -71,7 +71,7 @@ final class ClinicalRecordExport
             unset($row);
         }
         unset($visit['patient']);
-        return ['language'=>$language,'patient'=>['name'=>$name,'number'=>$patient->formatted_patient_number,'birth_date'=>$patient->birth_date?->format('d.m.Y')],
+        return ['filename_name'=>$language === 'en' ? $data['patient_name'] : $context['patientName'], 'language'=>$language,'patient'=>['name'=>$name,'number'=>$patient->formatted_patient_number,'birth_date'=>$patient->birth_date?->format('d.m.Y')],
             'visits'=>[$visit], 'labels'=>__('clinical',[],$language),'period'=>'all'];
     }
 }

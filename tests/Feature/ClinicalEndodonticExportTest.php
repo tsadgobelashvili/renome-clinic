@@ -24,6 +24,7 @@ test('unambiguous FDI notations normalize without admitting other numeric descri
 test('inferred visits export directly without confirmation or source mutation in both languages and paths', function (bool $partner, bool $restrictedUser) {
     $this->actingAs(User::factory()->create(['role' => 'owner']));
     $patient = Patient::create(['first_name' => 'Synthetic', 'last_name' => 'Endodontic',
+        'first_name_latin'=>'David', 'last_name_latin'=>'Sharavi',
         'patient_group_id' => $partner ? PatientGroup::israelPartnerId() : PatientGroup::clinicId()]);
     $doctor = Doctor::create(['first_name' => 'Synthetic', 'last_name' => 'Therapist', 'is_active' => true, 'specialties' => ['therapy']]);
     $visit = Visit::create(['patient_id'=>$patient->id,'doctor_id'=>$doctor->id,'visit_date'=>$partner ? today()->subYears(3) : today(),
@@ -45,9 +46,11 @@ test('inferred visits export directly without confirmation or source mutation in
         $response = $this->get(route('patients.clinical-record.pdf', [$patient,$entry->entry_key,$language]));
         expect($response->headers->get('Location'))->toBeNull();
         $response->assertOk()->assertHeader('Content-Type','application/pdf');
+        $response->assertDownload('David Sharavi - History.pdf');
         expect($response->getContent())->toStartWith('%PDF-');
         $full = $this->get(route('patients.clinical-history.pdf', [$patient,'language'=>$language]));
         $full->assertOk()->assertHeader('Content-Type','application/pdf');
+        $full->assertDownload('David Sharavi - History.pdf');
         expect($full->getContent())->toStartWith('%PDF-');
         $document = app(\App\Services\ClinicalHistoryExportService::class)->document($patient,['language'=>$language]);
         $row = $document['visits'][0]['procedures'][0];
@@ -56,6 +59,12 @@ test('inferred visits export directly without confirmation or source mutation in
             ->and($row['location'])->toBe('21, 22, 23')->and($row['quantity'])->toBe(3);
         $html = view('exports.clinical-history',[...$document,'logo'=>null,'fontFamily'=>'Segoe UI','clinic'=>['address'=>'Synthetic','telephone'=>'Synthetic']])->render();
         expect($html)->toContain(__('clinical.derived_visit_provenance',[],$language));
+        expect(substr_count($html, 'data-clinical-source-note'))->toBe(1);
+        preg_match_all('~<tbody>.*?</tbody>~s', $html, $bodies);
+        expect(implode('', $bodies[0]))->not->toContain(__('clinical.derived_visit_provenance',[],$language));
+        $document['filename_name'] = "../../David\r\nSharavi/\"";
+        $safe = app(\App\Services\ClinicalHistoryExportService::class)->render($document);
+        expect($safe->headers->get('Content-Disposition'))->toBe('attachment; filename="David Sharavi - History.pdf"');
     }
     expect($visit->fresh()->getRawOriginal())->toBe($original)
         ->and(\App\Models\ClinicalRecord::count())->toBe(0)

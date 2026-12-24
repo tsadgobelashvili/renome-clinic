@@ -27,6 +27,7 @@ final class ClinicalPatientExport
         validator($input,['confirmed'=>'required|accepted','patient_name'=>'required|string|max:200|regex:/^[\p{Latin}\p{M}\d\s.\x{2019}\x{0027}-]+$/u'])->validate();
         $document=app(ClinicalHistoryExportService::class)->document($patient,['language'=>'en','record_keys'=>array_keys($context['contexts'])]);$document['visits']=[];
         $document['patient']['name']=$input['patient_name'];
+        $document['filename_name']=$input['patient_name'];
         foreach($context['contexts'] as $key=>$record){
             $part=app(ClinicalRecordExport::class)->document($patient,$key,'en',[...$input,'fingerprint'=>$record['fingerprint'],'doctor_name'=>$input['doctor_names'][$record['doctorId']]??$input['doctor_names'][$key]??'']);
             array_push($document['visits'],...$part['visits']);
