@@ -110,7 +110,7 @@ class User extends Authenticatable implements FilamentUser
     public function hasClinicalAccess(): bool {
         if(!$this->is_active||!$this->isClinicalUser())return false;
         $a=$this->clinicalAccess()->where('enabled',true)->first();
-        return $a && ($a->doctor_id ? Doctor::whereKey($a->doctor_id)->where('is_active',true)->exists() : Employee::whereKey($a->employee_id)->where('is_active',true)->where('user_id',$this->id)->whereHas('position',fn($q)=>$q->assistant())->exists());
+        return $a && ($a->doctor_id ? Doctor::whereKey($a->doctor_id)->where('is_active',true)->exists() : Employee::whereKey($a->employee_id)->where('is_active',true)->where('user_id',$this->id)->exists());
     }
     public function canViewClinicalHistory(): bool { return $this->is_active && ($this->isOwner() || $this->isAdministrator() || $this->isAssistant() || $this->hasClinicalAccess()); }
     public function canWriteClinicalHistory(): bool { return $this->is_active && ($this->isOwner() || $this->isAssistant() || $this->hasClinicalAccess()); }

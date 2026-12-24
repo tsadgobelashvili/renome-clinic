@@ -4,13 +4,15 @@ use App\Models\{User,Employee,Doctor,ClinicalUserAccess};
 use Illuminate\Support\Facades\{DB,Hash};
 final class ClinicalAccountManager
 {
- public function eligible($person): bool{return $person instanceof Doctor || ($person instanceof Employee && $person->position()->assistant()->exists());}
+ public function eligible($person): bool{return $person instanceof Doctor || ($person instanceof Employee && $person->is_active);}
  public function access($person){return ClinicalUserAccess::where($person instanceof Doctor?'doctor_id':'employee_id',$person->id)->first();}
  public function save($person,array $input): User
  {
   abort_unless(auth()->user()?->canManageOwnerModules()&&$this->eligible($person),403);
   return DB::transaction(function()use($person,$input){
-   $person=$person->newQuery()->lockForUpdate()->findOrFail($person->id);$access=$this->access($person);
+   $person=$person->newQuery()->lockForUpdate()->findOrFail($person->id);
+   abort_unless($this->eligible($person),403);
+   $access=$this->access($person);
    if($person instanceof Employee && $person->user_id && (!$access || $access->user_id!=$person->user_id))throw \Illuminate\Validation\ValidationException::withMessages(['email'=>'არსებული ERP ანგარიში მოითხოვს მფლობელის ცალკე განხილვას. როლი არ შეიცვლება.']);
    $user=$access?User::lockForUpdate()->findOrFail($access->user_id):null;
    if($user && $user->role!==User::ROLE_CLINICAL)abort(409,'არსებული ERP ანგარიშის უფლებები არ შეიცვლება.');
