@@ -20,13 +20,6 @@
     </div>
     @if(isset($fullHistory))
         <div x-cloak x-show="fullHistoryOpen" data-clinical-full-history>
-            <div style="display:flex;gap:14px;margin-bottom:8px">
-                @can('exportClinicalHistory', $historyPatient)
-                    @foreach(['ka'=>'ქართული', 'en'=>'English'] as $language=>$label)
-                        <a href="{{ route('patients.clinical-history.pdf', ['patient'=>$historyPatient, 'language'=>$language, 'period'=>'all']) }}" target="_blank" rel="noopener" style="color:#168692">PDF — {{ $label }}</a>
-                    @endforeach
-                @endcan
-            </div>
             <div style="overflow:auto;border:1px solid #e2e8f0;border-radius:6px"><table>
                 <thead><tr>@foreach(['date','doctor','direction','procedure','teeth_location','quantity'] as $heading)<th>{{ __('clinical.'.$heading) }}</th>@endforeach</tr></thead>
                 <tbody>@foreach($fullHistory as $visit)@foreach($visit['procedures'] as $row)

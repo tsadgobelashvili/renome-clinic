@@ -72,8 +72,8 @@ final class ClinicalHistoryTable
                     ->view('filament.clinical.row-details-action')
                     ->extraModalWindowAttributes(['class'=>'clinical-details-modal'])
                     ->extraModalFooterActions(fn (ClinicalHistoryEntry $record) => [
-                        Action::make('recordPdfKa')->label('PDF — ქართული')->size('sm')->url(route('patients.clinical-record.pdf', [$record->patient_id,$record->entry_key,'ka']))->openUrlInNewTab()->close(false)->livewireClickHandlerEnabled(false),
-                        Action::make('recordPdfEn')->label('PDF — English')->size('sm')->url(route('patients.clinical-record.pdf', [$record->patient_id,$record->entry_key,'en']))->openUrlInNewTab()->close(false)->livewireClickHandlerEnabled(false),
+                        self::contextPdfAction($record, 'ka', 'recordPdfKa', 'PDF — ქართული'),
+                        self::contextPdfAction($record, 'en', 'recordPdfEn', 'PDF — English'),
                     ])
                     ->stickyModalFooter()->modalFooterActionsAlignment('end')->modalCancelActionLabel(__('clinical.close'))
                     ->modalSubmitAction(false)->modalContent(function (ClinicalHistoryEntry $record) use ($patient) {
@@ -121,6 +121,18 @@ final class ClinicalHistoryTable
                     }),
             ])->defaultSort(fn ($query) => $query->orderByDesc('treatment_date')->orderByDesc('source_id')->orderBy('entry_key'))
             ->paginated([10, 25, 50])->defaultPaginationPageOption(10)->emptyStateHeading(__('clinical.title'));
+    }
+
+    private static function contextPdfAction(ClinicalHistoryEntry $record, string $language, string $name, string $label): Action
+    {
+        $single = route('patients.clinical-record.pdf', [$record->patient_id, $record->entry_key, $language]);
+        $full = route('patients.clinical-history.pdf', ['patient'=>$record->patient_id, 'language'=>$language, 'period'=>'all']);
+        // Read the reactive mode from this modal, never from list filters or a global store.
+        $destination = "Alpine.\$data(\$el.closest('.clinical-details-modal').querySelector('.clinical-details')).fullHistoryOpen ? "
+            .\Illuminate\Support\Js::from($full)->toHtml()." : ".\Illuminate\Support\Js::from($single)->toHtml();
+        return Action::make($name)->label($label)->size('sm')->url($single)
+            ->extraAttributes(['x-bind:href'=>$destination])
+            ->openUrlInNewTab()->close(false)->livewireClickHandlerEnabled(false);
     }
 
     private static function assertDraftAdded($livewire): void

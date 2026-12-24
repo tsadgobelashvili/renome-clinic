@@ -22,7 +22,7 @@ test('detail and full history hide inferred export prerequisites while preservin
     $html = view('filament.clinical.details', [
         'clinical'=>$clinical,'fullHistory'=>[$clinical],'historyPatient'=>$patient,
     ])->render();
-    expect($html)->toContain(__('clinical.endodontics'), '21, 22', 'PDF')
+    expect($html)->toContain(__('clinical.endodontics'), '21, 22')
         ->not->toContain(__('clinical.confirm_inferred'), '('.__('clinical.inferred').')');
     expect($clinical['needs_confirmation'])->toBeTrue()
         ->and($raw)->toBe($before)->and($raw['procedures'][0]['inferred'])->toBeTrue();
