@@ -1,6 +1,6 @@
 <?php
 return [
- 'derived_visit_provenance' => 'Source: visit records (inferred).',
+ 'derived_visit_provenance' => 'Source: treatment visit',
     'shade'=>'Shade', 'cement'=>'Cement',
     'access_password_help' => 'At least 8 characters. Leave blank to keep the existing account password unchanged.',
     'access_password_min' => 'The password must contain at least 8 characters.',
