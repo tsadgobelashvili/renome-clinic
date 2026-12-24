@@ -864,8 +864,9 @@ class VisitForm
                             ->maxLength(255)
                             ->required(false)
                             ->visible(fn (Get $get): bool => $get('service_choice') === '__manual__'),
-                    ])->columns(1),
+                    ])->columns(1)->columnSpan(['default'=>1,'lg'=>4]),
                     TextInput::make('teeth')->label('კბილი / კბილები')->maxLength(255)
+                        ->columnSpan(['default'=>1,'lg'=>2])
                         ->placeholder('მაგ. 36 ან 11, 12, 13')
                         ->visible(fn (Get $get): bool => $get('../../visit_type') === 'treatment'),
                     TextInput::make('quantity')->label('რაოდენობა')->numeric()->integer()
@@ -877,6 +878,7 @@ class VisitForm
                         })
                         ->required()->live(debounce: 300),
                     TextInput::make('unit_price')->label('ფასი')->numeric()->minValue(0)
+                        ->columnSpan(['default'=>1,'lg'=>2])
                         ->step(0.01)
                         ->suffixAction(self::currencyToggleAction('currency'))
                         ->required()
@@ -890,13 +892,14 @@ class VisitForm
                         ->visible(fn (Get $get): bool => ($get('currency') ?: Currency::DEFAULT) !== ($get('../../currency') ?: Currency::DEFAULT))
                         ->live(debounce: 300),
                     Placeholder::make('manipulation_total_preview')->label('ჯამი')
+                        ->columnSpan(['default'=>1,'lg'=>2])
                         ->extraAttributes(['class' => 'renome-visit-work-item-total'])
                         ->content(fn (Get $get): string => self::money(
                             (int) ($get('quantity') ?? 0) * (float) ($get('unit_price') ?? 0),
                             $get('currency') ?: Currency::DEFAULT,
                         )),
                     Hidden::make('comment'),
-                    Group::make([
+                    Section::make('ხარჯები')->compact()->collapsible()->collapsed()->columnSpanFull()->schema([
                         Placeholder::make('expense_summary')->hiddenLabel()
                             ->content(function (Get $get): string {
                                 $currency = $get('../../currency') ?: Currency::DEFAULT;
@@ -942,22 +945,15 @@ class VisitForm
                 ])
                 ->mutateRelationshipDataBeforeCreateUsing(fn (array $data): array => self::normalizeTreatmentItemQuantity($data))
                 ->mutateRelationshipDataBeforeSaveUsing(fn (array $data): array => self::normalizeTreatmentItemQuantity($data))
-                ->table(fn (Get $get): array => $get('visit_type') !== 'treatment'
+                ->columns(['default'=>1,'lg'=>12])
+                ->table(fn (Get $get): ?array => $get('visit_type') !== 'treatment'
                     ? [
                         TableColumn::make('სერვისი')->width('42%'),
                         TableColumn::make('რაოდენობა')->width('16%'),
                         TableColumn::make('ფასი')->width('20%'),
                         TableColumn::make('ჯამი')->width('17%'),
                     ]
-                    : [
-                        TableColumn::make('მანიპულაცია')->width('25%'),
-                        TableColumn::make('კბილი / კბილები')->width('16%'),
-                        TableColumn::make('რაოდ.')->width('9%'),
-                        TableColumn::make('ფასი')->width('12%'),
-                        TableColumn::make('კურსი')->width('9%'),
-                        TableColumn::make('ჯამი')->width('11%'),
-                        TableColumn::make('ხარჯი')->width('18%'),
-                    ])
+                    : null)
                 ->rules([fn (Get $get) => function (string $attribute, mixed $value, \Closure $fail) use ($get): void {
                     $fingerprints = collect($value ?? [])->filter(fn (array $item): bool => filled($item['treatment_case_id'] ?? null)
                         || filled($item['custom_service_name'] ?? null))
@@ -1005,14 +1001,21 @@ class VisitForm
                 ...\App\Support\VisitWithoutPaymentFields::make(),
                 Group::make([
                     TextInput::make('discount_value')->label('ფასდაკლება')->numeric()->minValue(0)
-                        ->step(0.01)->default(0)->required()->live(onBlur: true)
+                        ->step(0.01)->default(0)->required()->live(debounce: 300)
                         ->columnSpan(['default' => 1, 'sm' => 3])
-                        ->rules([fn (Get $get) => function (string $attribute, mixed $value, \Closure $fail) use ($get): void {
+                        ->rules([fn (Get $get, ?Visit $record, $livewire) => function (string $attribute, mixed $value, \Closure $fail) use ($get, $record, $livewire): void {
                             if ($get('discount_type') === 'percent' && (float) $value > 100) {
                                 $fail('ფასდაკლება 100%-ზე მეტი ვერ იქნება.');
                             }
                             if (filled($get('total_price')) && $get('discount_type') === 'amount' && (float) $value > (float) $get('total_price')) {
                                 $fail('ფასდაკლება ღირებულებას ვერ გადააჭარბებს.');
+                            }
+                            if ($record?->exists && method_exists($livewire, 'getStagedPaidAmount')) {
+                                $preview = new Visit(['visit_type'=>$get('visit_type') ?? 'treatment','total_price'=>$get('total_price'),
+                                    'discount_type'=>$get('discount_type'),'discount_value'=>$value]);
+                                if (Money::minorUnits((float)$preview->total_price-$preview->calculateDiscountAmount()) < Money::minorUnits($livewire->getStagedPaidAmount())) {
+                                    $fail('ფასდაკლების შემდეგ გადასახდელი თანხა უკვე გადახდილ თანხაზე ნაკლები ვერ იქნება.');
+                                }
                             }
                         }])
                         ->afterStateUpdated(function (mixed $state, Set $set): void {
@@ -1024,6 +1027,14 @@ class VisitForm
                     Select::make('discount_type')->label('ერთეული')->options(['amount' => '₾', 'percent' => '%'])
                         ->default('amount')->required()->native(false)->live()
                         ->columnSpan(['default' => 1, 'sm' => 2]),
+                    Placeholder::make('discount_totals_preview')->hiddenLabel()->columnSpanFull()
+                        ->content(function (Get $get): string {
+                            $visit = new Visit(['visit_type'=>$get('visit_type') ?? 'treatment', 'total_price'=>$get('total_price'),
+                                'discount_type'=>$get('discount_type') ?? 'amount', 'discount_value'=>$get('discount_value') ?? 0]);
+                            $discount = $visit->calculateDiscountAmount();
+                            $currency = $get('currency') ?: Currency::DEFAULT;
+                            return 'ფასდაკლება: '.self::money($discount,$currency).' · გადასახდელი: '.self::money((float)$visit->total_price-$discount,$currency);
+                        }),
                     Select::make('discount_reason')->label('ფასდაკლების მიზეზი')->options(Visit::DISCOUNT_REASONS)
                         ->native(false)->required(fn (Get $get): bool => $get('discount_type') === 'percent' && (float) $get('discount_value') === 100.0)
                         ->visible(fn (Get $get): bool => $get('discount_type') === 'percent' && (float) $get('discount_value') === 100.0)
