@@ -21,37 +21,43 @@ test('unambiguous FDI notations normalize without admitting other numeric descri
     }
 });
 
-test('inferred export errors are visible and existing confirmation unlocks both PDF languages and full history', function (bool $partner) {
+test('inferred visits export directly without confirmation or source mutation in both languages and paths', function (bool $partner, bool $restrictedUser) {
     $this->actingAs(User::factory()->create(['role' => 'owner']));
     $patient = Patient::create(['first_name' => 'Synthetic', 'last_name' => 'Endodontic',
         'patient_group_id' => $partner ? PatientGroup::israelPartnerId() : PatientGroup::clinicId()]);
     $doctor = Doctor::create(['first_name' => 'Synthetic', 'last_name' => 'Therapist', 'is_active' => true, 'specialties' => ['therapy']]);
-    $visit = Visit::create(['patient_id'=>$patient->id,'doctor_id'=>$doctor->id,'visit_date'=>today(),
+    $visit = Visit::create(['patient_id'=>$patient->id,'doctor_id'=>$doctor->id,'visit_date'=>$partner ? today()->subYears(3) : today(),
         'visit_type'=>'treatment','total_price'=>100,'currency'=>'GEL','treatment_notes'=>'2,1 2,2 2,3']);
     $original = $visit->fresh()->getRawOriginal();
     $reader = app(ClinicalHistoryReader::class);
     $entry = $reader->query($patient->id)->sole();
-    foreach (['ka','en'] as $language) {
-        $this->get(route('patients.clinical-record.pdf', [$patient,$entry->entry_key,$language]))
-            ->assertStatus(422)->assertSee(__('clinical.confirm_inferred'))->assertSee('tableAction=editClinical',false);
-        $this->get(route('patients.clinical-history.pdf', [$patient,'language'=>$language]))
-            ->assertStatus(422)->assertSee(__('clinical.confirm_inferred'));
-    }
-    $page = Livewire::test(\App\Filament\Pages\ClinicalHistory::class)->mountTableAction('editClinical',$entry);
-    $rows = $page->get('mountedActions.0.data.procedures');
-    $rows[0]['source_confirmed'] = true;
-    $page->set('mountedActions.0.data.procedures',$rows)->callMountedAction()->assertHasNoTableActionErrors();
-    $confirmed = $reader->query($patient->id)->sole();
-    expect($visit->fresh()->getRawOriginal())->toBe($original);
-    if ($partner) {
+    if ($restrictedUser) {
         $restricted = app(ClinicalAccountManager::class)->save($doctor, ['enabled'=>true,'email'=>'endo@example.test','password'=>'Pass1234']);
         $this->actingAs($restricted)->withSession(['clinical_session_version'=>$restricted->clinicalAccess->session_version,
             'password_hash_web'=>$restricted->getAuthPassword()]);
     }
+    if ($restrictedUser && !$partner) {
+        $this->get(route('patients.clinical-record.pdf', [$patient,$entry->entry_key,'ka']))->assertNotFound();
+        $this->get(route('patients.clinical-history.pdf', [$patient,'language'=>'ka']))->assertNotFound();
+        return;
+    }
     foreach (['ka','en'] as $language) {
-        $response = $this->get(route('patients.clinical-record.pdf', [$patient,$confirmed->entry_key,$language]));
+        $response = $this->get(route('patients.clinical-record.pdf', [$patient,$entry->entry_key,$language]));
         expect($response->headers->get('Location'))->toBeNull();
         $response->assertOk()->assertHeader('Content-Type','application/pdf');
-        $this->get(route('patients.clinical-history.pdf', [$patient,'language'=>$language]))->assertOk()->assertHeader('Content-Type','application/pdf');
+        expect($response->getContent())->toStartWith('%PDF-');
+        $full = $this->get(route('patients.clinical-history.pdf', [$patient,'language'=>$language]));
+        $full->assertOk()->assertHeader('Content-Type','application/pdf');
+        expect($full->getContent())->toStartWith('%PDF-');
+        $document = app(\App\Services\ClinicalHistoryExportService::class)->document($patient,['language'=>$language]);
+        $row = $document['visits'][0]['procedures'][0];
+        expect($row['provenance'])->toBe(__('clinical.derived_visit_provenance',[],$language))
+            ->and($row['procedure'])->toBe(__('clinical.endodontics',[],$language))
+            ->and($row['location'])->toBe('21, 22, 23')->and($row['quantity'])->toBe(3);
+        $html = view('exports.clinical-history',[...$document,'logo'=>null,'fontFamily'=>'Segoe UI','clinic'=>['address'=>'Synthetic','telephone'=>'Synthetic']])->render();
+        expect($html)->toContain(__('clinical.derived_visit_provenance',[],$language));
     }
-})->with([false,true]);
+    expect($visit->fresh()->getRawOriginal())->toBe($original)
+        ->and(\App\Models\ClinicalRecord::count())->toBe(0)
+        ->and($reader->details($reader->query($patient->id)->sole())['procedures'][0]['inferred'])->toBeTrue();
+})->with([false,true])->with([false,true]);

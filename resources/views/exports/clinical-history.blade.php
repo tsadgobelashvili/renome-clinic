@@ -14,7 +14,7 @@
 @forelse($visits as $visit)
 <table class="visit"><colgroup><col style="width:16%"><col style="width:49%"><col style="width:23%"><col style="width:12%"></colgroup><thead><tr><td colspan="4" class="visit-meta"><strong>{{ $labels['pdf_doctor'] }}:</strong> {{ $visit['doctor'] ?? '—' }}<br><strong>{{ $labels['pdf_date'] }}:</strong> {{ $visit['date'] }}</td></tr><tr><th>{{ __('clinical.date', [], $language) }}</th><th style="width:49%">{{ $labels['procedure'] }}</th><th style="width:23%">{{ $labels['teeth_location'] }}</th><th style="width:12%">{{ $labels['quantity'] }}</th></tr></thead><tbody>
 @foreach($visit['procedures'] as $row)
-    @php($chunks = mb_str_split(implode("\n", $row['display_details']), 600) ?: [''])
+    @php($chunks = mb_str_split(implode("\n", [...$row['display_details'], ...(!empty($row['provenance']) ? [$row['provenance']] : [])]), 600) ?: [''])
     @foreach($chunks as $chunk)<tr @if($loop->last && $loop->parent->last && (filled($visit['notes']) || filled($visit['recommendations']))) style="page-break-after:avoid" @endif><td>{{ $loop->first ? $row['date'] : '' }}</td><td>{{ $loop->first ? $row['procedure'] : '' }}@if(filled($chunk))<div style="font-size:9px;color:#64748b;white-space:pre-wrap">{{ $chunk }}</div>@endif</td><td>{{ $loop->first ? $row['location'] : '' }}</td><td>{{ $loop->first ? $row['quantity'] : '' }}@if($loop->first && filled($row['jaw_quantities']))<div style="font-size:9px;color:#64748b">{{ $row['jaw_quantities'] }}</div>@endif</td></tr>@endforeach
 @endforeach
 @foreach(['notes','recommendations'] as $field)

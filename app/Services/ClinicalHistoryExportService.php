@@ -25,8 +25,8 @@ final class ClinicalHistoryExportService
         $details = $reader->detailsForEntries($patient, $entries->pluck('entry_key')->all());
         foreach ($entries as $entry) {
             $raw = $details[$entry->entry_key];
-            if (collect($raw['procedures'])->contains(fn ($p) => !empty($p['inferred']) || !empty($p['source_changed']))) throw \Illuminate\Validation\ValidationException::withMessages(['procedures'=>__('clinical.confirm_inferred')]);
-            $visit = $presenter->visit($raw, $language);
+            if (collect($raw['procedures'])->contains(fn ($p) => !empty($p['source_changed']))) throw \Illuminate\Validation\ValidationException::withMessages(['procedures'=>__('clinical.confirm_inferred')]);
+            $visit = $presenter->visit($raw, $language, true);
             if ($language === 'en' && $entry->treating_doctor) {
                 $visit['doctor'] = trim(($entry->treating_doctor->first_name_en ?: $entry->treating_doctor->first_name).' '.($entry->treating_doctor->last_name_en ?: $entry->treating_doctor->last_name));
             }

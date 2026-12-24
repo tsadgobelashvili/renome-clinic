@@ -15,7 +15,7 @@ final class ClinicalRecordExport
         $reader = app(ClinicalHistoryReader::class);
         $entry = $reader->query($patient->id)->where('entry_key', $key)->firstOrFail();
         $raw = $reader->details($entry, $patient->id);
-        if (collect($raw['procedures'])->contains(fn ($p) => !empty($p['inferred']) || !empty($p['source_changed']))) throw ValidationException::withMessages(['procedures'=>__('clinical.confirm_inferred')]);
+        if (collect($raw['procedures'])->contains(fn ($p) => !empty($p['source_changed']))) throw ValidationException::withMessages(['procedures'=>__('clinical.confirm_inferred')]);
         $entry->load('doctor');
         $texts = [];
         $add = function ($value) use (&$texts): void {
@@ -63,7 +63,7 @@ final class ClinicalRecordExport
             $raw = $replace($raw); $raw['translation_confirmed'] = true;
             $raw['doctor'] = $data['doctor_name']; $name = $data['patient_name'];
         }
-        $visit = app(ClinicalHistoryPresentation::class)->visit($raw,$language);
+        $visit = app(ClinicalHistoryPresentation::class)->visit($raw,$language,true);
         if ($language === 'en') {
             $visit['translation_confirmed'] = true;
             // Unknown catalog names were manually translated, not original-language labels.

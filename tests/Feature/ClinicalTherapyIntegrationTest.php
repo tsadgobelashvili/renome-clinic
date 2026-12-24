@@ -78,12 +78,13 @@ test('clinical visit narrative without items is projected and confirmed once wit
     expect(app(ClinicalRecordExport::class)->document($this->patient,$confirmed->entry_key,'ka')['visits'][0]['procedures'][0]['procedure'])->toBe('ენდოდონტია');
     $this->visit->update(['cancelled_at'=>now()]);
     expect($reader->details($reader->query($this->patient->id)->sole())['procedures'][0]['source_changed'])->toBeTrue();
+    expect(fn () => app(ClinicalRecordExport::class)->document($this->patient,$confirmed->entry_key,'ka'))->toThrow(\Illuminate\Validation\ValidationException::class);
 });
 test('both patient groups auto project infer confirm and correct without financial mutation',function(bool $partner){
     if($partner)$this->patient->update(['patient_group_id'=>PatientGroup::israelPartnerId()]);
     $reader=app(ClinicalHistoryReader::class);$entry=$reader->query($this->patient->id)->sole();
     expect($entry->entry_key)->toBe('visit-'.$this->visit->id)->and($reader->details($entry)['procedures'][0]['inferred'])->toBeTrue();
-    expect(fn()=>app(ClinicalRecordExport::class)->document($this->patient,$entry->entry_key,'ka'))->toThrow(\Illuminate\Validation\ValidationException::class);
+    expect(app(ClinicalRecordExport::class)->document($this->patient,$entry->entry_key,'ka')['visits'][0]['procedures'][0]['provenance'])->toBe(__('clinical.derived_visit_provenance'));
     $tables=['visits','visit_treatment_cases','patients','payments','salary_settlements','payroll_entries','finance_transactions','cashbox_transactions','lab_cases','lab_main_works'];
     $snapshot=fn()=>collect($tables)->mapWithKeys(fn($t)=>[$t=>DB::table($t)->orderBy('id')->get()->toJson()])->all();$before=$snapshot();
     $profile=Livewire::test(ClinicalHistoryRelationManager::class,['ownerRecord'=>$this->patient,'pageClass'=>ViewPatient::class])->assertCountTableRecords(1)->assertDontSeeHtml('class="clinical-odontogram"');
