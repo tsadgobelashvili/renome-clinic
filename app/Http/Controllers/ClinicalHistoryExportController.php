@@ -11,6 +11,17 @@ final class ClinicalHistoryExportController extends Controller
     public function __invoke(Request $request, Patient $patient, ClinicalHistoryExportService $exporter): \Illuminate\Http\Response
     {
         Gate::authorize('exportClinicalHistory', $patient);
+        try {
+            return $this->export($request, $patient, $exporter);
+        } catch (\Illuminate\Validation\ValidationException $error) {
+            if (!$request->isMethod('get')) throw $error;
+            return app(\App\Services\ClinicalExportFailure::class)->response($patient, $error);
+        }
+    }
+
+    private function export(Request $request, Patient $patient, ClinicalHistoryExportService $exporter): \Illuminate\Http\Response
+    {
+        Gate::authorize('exportClinicalHistory', $patient);
         validator($request->all(),['selection'=>'nullable|uuid','record_keys'=>'sometimes|required|array|min:1','record_keys.*'=>'required|string|max:100|distinct'])->validate();
         if($request->filled('selection')){
             $ticket=session('clinical_export_selection.'.$request->input('selection'));

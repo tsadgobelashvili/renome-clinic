@@ -10,6 +10,17 @@ final class ClinicalRecordExportController extends Controller
 {
     public function __invoke(Request $request, Patient $patient, string $entry, string $language, ClinicalRecordExport $export)
     {
+        \Illuminate\Support\Facades\Gate::authorize('exportClinicalHistory', $patient);
+        try {
+            return $this->export($request, $patient, $entry, $language, $export);
+        } catch (\Illuminate\Validation\ValidationException $error) {
+            if (!$request->isMethod('get')) throw $error;
+            return app(\App\Services\ClinicalExportFailure::class)->response($patient, $error, $entry);
+        }
+    }
+
+    private function export(Request $request, Patient $patient, string $entry, string $language, ClinicalRecordExport $export)
+    {
         abort_unless(in_array($language,['ka','en'],true),404);
         if ($language === 'en' && $request->isMethod('get')) {
             $context=$export->context($patient,$entry);

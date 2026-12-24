@@ -72,8 +72,8 @@ final class ClinicalHistoryTable
                     ->view('filament.clinical.row-details-action')
                     ->extraModalWindowAttributes(['class'=>'clinical-details-modal'])
                     ->extraModalFooterActions(fn (ClinicalHistoryEntry $record) => [
-                        Action::make('recordPdfKa')->label('PDF — ქართული')->size('sm')->url(route('patients.clinical-record.pdf', [$record->patient_id,$record->entry_key,'ka']))->openUrlInNewTab(),
-                        Action::make('recordPdfEn')->label('PDF — English')->size('sm')->url(route('patients.clinical-record.pdf', [$record->patient_id,$record->entry_key,'en']))->openUrlInNewTab(),
+                        Action::make('recordPdfKa')->label('PDF — ქართული')->size('sm')->url(route('patients.clinical-record.pdf', [$record->patient_id,$record->entry_key,'ka']))->openUrlInNewTab()->close(false)->livewireClickHandlerEnabled(false),
+                        Action::make('recordPdfEn')->label('PDF — English')->size('sm')->url(route('patients.clinical-record.pdf', [$record->patient_id,$record->entry_key,'en']))->openUrlInNewTab()->close(false)->livewireClickHandlerEnabled(false),
                     ])
                     ->stickyModalFooter()->modalFooterActionsAlignment('end')->modalCancelActionLabel(__('clinical.close'))
                     ->modalSubmitAction(false)->modalContent(function (ClinicalHistoryEntry $record) use ($patient) {
