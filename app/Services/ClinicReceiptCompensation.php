@@ -240,6 +240,10 @@ class ClinicReceiptCompensation
         $row['previous_counterpart_compensation'] = $counterpartPreviously/100.0;
         $row['strict_doctor_residual'] = $sumItems('doctor_share');
         $row['strict_counterpart_residual'] = $counterpart/100.0;
+        $rounding = app(HistoricalCompensationRounding::class)->prove($visit,$row,$health,
+            $visit->treatmentCaseItems->flatMap(fn($p)=>$this->history->get($p->id,collect())),$reviews);
+        $row['historical_rounding_information'] = $rounding;
+        if ($rounding) $reviews = [];
         $row['period_mathematical_doctor_entitlement'] = (Money::minorUnits($row['doctor_share'])-Money::minorUnits($priorPeriodRow['doctor_share']))/100.0;
         $row['period_mathematical_counterpart_entitlement'] = (Money::minorUnits($row['counterpart_share'])-Money::minorUnits($priorPeriodRow['counterpart_share']))/100.0;
         $row['receipt_dates'] = $visit->payments->filter(fn ($p)=>$p->currency===$visit->currency && $p->payment_date->toDateString()<=$until)

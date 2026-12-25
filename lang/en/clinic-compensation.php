@@ -1,5 +1,6 @@
 <?php
 return [
+    'historical_rounding'=>'Informational historical rounding difference. Recorded allocations remain unchanged; no additional compensation is payable.',
     'review'=>'Owner review required: historical evidence conflicts or is incomplete, or corrected entitlement is below confirmed compensation. Existing payouts are unchanged.',
     'receipts'=>'Eligible receipt dates',
     'cumulative'=>'Cumulative eligible receipts',

@@ -92,6 +92,14 @@ class SalarySettlementService
             $manual->lockGroups($selectedManualCaseIds);
             $manual->approve(Doctor::findOrFail($doctorId), $from, $until, $selectedManualCaseIds, $manualCaseAmounts, $userId);
             $report = $this->calculator->calculate($doctorId, $from, $until, $percentage, $cutoffVisitId, $patientGroup, $selectedLabWorkIds, $israeliLabOnly, $approvedFullDiscountItemIds, $manualCaseAmounts, $selectedManualCaseIds, selectedVisitIds: $selectedVisitIds);
+            if (!$requestedVisitSelection && ClinicReceiptCompensation::enabled()
+                && in_array($patientGroup,[PatientGroup::CLINIC_SLUG,DoctorCompensationCalculator::GROUP_ALL],true)) {
+                // Default finalization quarantines review visits; an explicitly
+                // supplied blocked selection still fails independently below.
+                $report['details'] = collect($report['details'])->filter(fn($row)=>
+                    $row['source_type'] !== 'visit' || (empty($row['owner_review_reasons']) && empty($row['historical_rounding_information'])))->values()->all();
+                $selectedVisitIds = collect($report['details'])->where('source_type','visit')->pluck('visit_id')->all();
+            }
             if (collect($report['details'])->contains(fn ($row)=>!empty($row['owner_review_reasons']))) {
                 throw ValidationException::withMessages(['payroll'=>__('clinic-compensation.review')]);
             }

@@ -22,6 +22,11 @@ class DoctorCompensationCalculator
 {
     public array $clinicOwnerReviews = [];
     public const GROUP_ALL = 'all';
+    public static function selectableVisitRows(array $report): Collection
+    {
+        return collect($report['details'] ?? [])->where('source_type','visit')
+            ->filter(fn($row)=>empty($row['owner_review_reasons']) && empty($row['historical_rounding_information']));
+    }
 
     /** Leave ordinary zero-payable work available for a later payment. Explicit
      * full-discount decisions still belong to the existing salary-fix snapshot. */
@@ -226,7 +231,7 @@ class DoctorCompensationCalculator
             if (ClinicReceiptCompensation::enabled()) $visit->setRelation('treatmentCaseItems',$visit->treatmentCaseItems
                 ->filter(fn ($item)=>$item->salarySettlementItem?->settlement?->status !== 'confirmed'));
             return $this->calculateVisit($visit,$percentage,$categoryPercentages,$useCategoryPercentages,$approvedFullDiscountItems);
-        })->filter(fn ($row)=>empty($row['receipt_based']) || $row['doctor_share']>0 || $row['counterpart_share']>0 || !empty($row['owner_review_reasons']))->values()->all();
+        })->filter(fn ($row)=>empty($row['receipt_based']) || $row['doctor_share']>0 || $row['counterpart_share']>0 || !empty($row['owner_review_reasons']) || !empty($row['historical_rounding_information']))->values()->all();
 
         if (in_array($patientGroup, [self::GROUP_ALL, PatientGroup::ISRAEL_PARTNER_SLUG], true)) {
             $labDetails = app(IsraeliLabSalaryItems::class)->eligible($doctor, $from, $until)

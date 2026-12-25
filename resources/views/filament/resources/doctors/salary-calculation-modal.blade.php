@@ -1,5 +1,8 @@
 <div class="space-y-4">
     @foreach($report['details'] ?? [] as $reviewRow)
+        @if(!empty($reviewRow['historical_rounding_information']))
+            <p class="text-sm text-gray-500">{{ __('clinic-compensation.historical_rounding') }} — Visit #{{ $reviewRow['visit_id'] }}</p>
+        @endif
         @if(!empty($reviewRow['owner_review_reasons']))
             <p role="alert" class="text-danger-600">{{ __('clinic-compensation.review') }} — Visit #{{ $reviewRow['visit_id'] }}</p>
             @if(!empty($reviewRow['expense_evidence']))

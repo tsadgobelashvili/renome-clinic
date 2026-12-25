@@ -46,6 +46,7 @@ class InspectClinicCompensation extends Command
                         'currency'=>$row['currency'], 'payable'=>$row['doctor_share'],
                         'counterpart_payable'=>$row['counterpart_share'],
                         'owner_review_reasons'=>$row['owner_review_reasons'],
+                        'historical_rounding_information'=>$row['historical_rounding_information'],
                         'cumulative_expense_total'=>$row['cumulative_expense_total'],
                         'cumulative_distributable'=>$row['cumulative_distributable'],
                         'cumulative_doctor_entitlement'=>$row['cumulative_doctor_entitlement'],
