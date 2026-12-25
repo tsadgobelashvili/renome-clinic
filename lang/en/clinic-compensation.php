@@ -1,5 +1,18 @@
 <?php
 return [
+    'allocated_counterpart'=>'Previously confirmed counterpart compensation',
+    'historical_rounding_total'=>'Recorded historical rounding difference (combined)',
+    'percentage'=>'Doctor %', 'fully_paid'=>'Fully paid',
+    'date'=>'Date', 'patient'=>'Patient', 'procedures'=>'Procedures', 'value'=>'Total value',
+    'remaining'=>'Remaining', 'expenses'=>'Direct expenses', 'base'=>'Base amount', 'edit_expenses'=>'Edit expenses',
+    'salary'=>'Salary',
+    'review_short'=>'Review required',
+    'details'=>'Calculation details',
+    'current_expenses'=>'Current expenses',
+    'historical_expenses'=>'Historical expenses',
+    'accepted_expense'=>'Owner-approved historical expense',
+    'rounding_doctor'=>'Doctor historical rounding',
+    'rounding_counterpart'=>'Counterpart historical rounding',
     'historical_rounding'=>'Informational historical rounding difference. Recorded allocations remain unchanged; no additional compensation is payable.',
     'review'=>'Owner review required: historical evidence conflicts or is incomplete, or corrected entitlement is below confirmed compensation. Existing payouts are unchanged.',
     'receipts'=>'Eligible receipt dates',

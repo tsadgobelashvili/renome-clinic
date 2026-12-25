@@ -1,15 +1,4 @@
 <div class="space-y-4">
-    @foreach($report['details'] ?? [] as $reviewRow)
-        @if(!empty($reviewRow['historical_rounding_information']))
-            <p class="text-sm text-gray-500">{{ __('clinic-compensation.historical_rounding') }} — Visit #{{ $reviewRow['visit_id'] }}</p>
-        @endif
-        @if(!empty($reviewRow['owner_review_reasons']))
-            <p role="alert" class="text-danger-600">{{ __('clinic-compensation.review') }} — Visit #{{ $reviewRow['visit_id'] }}</p>
-            @if(!empty($reviewRow['expense_evidence']))
-                <p role="alert" class="text-sm text-danger-600">{{ __('clinic-compensation.expense_conflict') }}</p>
-            @endif
-        @endif
-    @endforeach
     @error('payroll')<p class="text-sm text-danger-600">{{ $message }}</p>@enderror
     @if ($lastSettled['last_settled_at'] ?? null)
         <div class="rounded-lg border border-primary-200 bg-primary-50 px-3 py-2 text-xs text-primary-800 dark:border-primary-500/30 dark:bg-primary-500/10 dark:text-primary-200">
@@ -47,13 +36,13 @@
         @endif
         <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
             @foreach ([
-                ['სრული ღირებულება', $totals['total_value']],
-                ['გადახდილი', $totals['paid_total']],
-                ['დარჩენილი', $totals['outstanding_total']],
-                ['პირდაპირი ხარჯები', $totals['expense_total']],
-                ['საბაზო თანხა', $totals['base_total']],
-                ['ექიმის %', $report['percentage'], true],
-                ['საბოლოო ხელფასი', $totals['doctor_share']],
+                [__('clinic-compensation.value'), $totals['total_value']],
+                [__('salaries.paid'), $totals['paid_total']],
+                [__('clinic-compensation.remaining'), $totals['outstanding_total']],
+                [__('clinic-compensation.expenses'), $totals['expense_total']],
+                [__('clinic-compensation.base'), $totals['base_total']],
+                [__('clinic-compensation.percentage'), $report['percentage'], true],
+                [__('clinic-compensation.salary'), $totals['doctor_share']],
             ] as $summary)
                 <div class="rounded-lg border border-gray-200 px-3 py-2 dark:border-white/10">
                     <div class="text-[11px] text-gray-500">{{ $summary[0] }}</div>
@@ -96,15 +85,15 @@
                 <thead class="bg-gray-50 text-[11px] font-medium text-gray-500 dark:bg-white/5">
                     <tr>
                         @if(isset($visitRows))<th class="w-10 px-2.5 py-2 text-center">@include('filament.resources.doctors.visit-salary-select-all')</th>@endif
-                        <th class="px-2.5 py-2 text-left">თარიღი</th>
-                        <th class="px-2.5 py-2 text-left">პაციენტი</th>
-                        <th class="px-2.5 py-2 text-left">მანიპულაციები</th>
-                        <th class="px-2.5 py-2 text-right">სრული ღირებულება</th>
-                        <th class="px-2.5 py-2 text-right">გადახდილი</th>
-                        <th class="px-2.5 py-2 text-right">დარჩენილი</th>
-                        <th class="px-2.5 py-2 text-right">პირდაპირი ხარჯი</th>
-                        <th class="px-2.5 py-2 text-right">საბაზო თანხა</th>
-                        <th class="px-2.5 py-2 text-right">ექიმის წილი</th>
+                        <th class="px-2.5 py-2 text-left">{{ __('clinic-compensation.date') }}</th>
+                        <th class="px-2.5 py-2 text-left">{{ __('clinic-compensation.patient') }}</th>
+                        <th class="px-2.5 py-2 text-left">{{ __('clinic-compensation.procedures') }}</th>
+                        <th class="px-2.5 py-2 text-right">{{ __('clinic-compensation.value') }}</th>
+                        <th class="px-2.5 py-2 text-right">{{ __('salaries.paid') }}</th>
+                        <th class="px-2.5 py-2 text-right">{{ __('clinic-compensation.remaining') }}</th>
+                        <th class="px-2.5 py-2 text-right">{{ __('clinic-compensation.expenses') }}</th>
+                        <th class="px-2.5 py-2 text-right">{{ __('clinic-compensation.base') }}</th>
+                        <th class="px-2.5 py-2 text-right">{{ __('clinic-compensation.salary') }}</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-gray-100 dark:divide-white/10">
@@ -119,8 +108,8 @@
                             @if(isset($visitRows))<td class="px-2.5 py-2 text-center">@include('filament.resources.doctors.visit-salary-checkbox')</td>@endif
                             <td class="whitespace-nowrap px-2.5 py-2">
                                 <div>{{ $row['visit_date'] }}</div>
-                                @if(!empty($row['receipt_based']))
-                                    <div class="text-xs text-gray-500">{{ __('clinic-compensation.receipts') }}: {{ implode(', ', $row['receipt_dates']) }}</div>
+                                @if(!empty($row['owner_review_reasons']))
+                                    <span role="img" tabindex="0" title="{{ __('clinic-compensation.review') }}" aria-label="{{ __('clinic-compensation.review_short') }}" class="inline-flex text-warning-600">⚠</span>
                                 @endif
                                 <div class="text-[10px] text-gray-500">
                                     {{ ($row['source_type'] ?? 'visit') === 'lab' ? 'Lab #'.$row['lab_case_id'] : 'Visit #'.$row['visit_id'] }}
@@ -171,15 +160,15 @@
                                 <div>{{ \App\Support\Currency::format($row['total_value'], $row['currency']) }}</div>
                                 @if ($row['discount_total'] > 0)
                                     <div class="text-[10px] text-gray-500">
-                                        გადასახდელი: {{ \App\Support\Currency::format($row['final_payable'], $row['currency']) }}
+                                        {{ __('salaries.payable') }}: {{ \App\Support\Currency::format($row['final_payable'], $row['currency']) }}
                                     </div>
                                 @endif
                             </td>
                             <td class="whitespace-nowrap px-2.5 py-2 text-right font-medium text-success-600 dark:text-success-400">
                                 @if (($row['cumulative_paid_total'] ?? $row['paid_total']) > 0 && $row['outstanding_total'] <= 0)
-                                    <span class="block text-[10px]">გადახდილია სრულად</span>
+                                    <span class="block text-[10px]">{{ __('clinic-compensation.fully_paid') }}</span>
                                 @elseif (($row['cumulative_paid_total'] ?? $row['paid_total']) > 0)
-                                    <span class="block text-[10px]">გადახდილი</span>
+                                    <span class="block text-[10px]">{{ __('salaries.paid') }}</span>
                                 @endif
                                 {{ \App\Support\Currency::format($row['cumulative_paid_total'] ?? $row['paid_total'], $row['currency']) }}
                             </td>
@@ -189,18 +178,15 @@
                                 'text-gray-500' => $row['outstanding_total'] <= 0,
                             ])>
                                 @if ($row['outstanding_total'] > 0)
-                                    <span class="block text-[10px]">დარჩენილი</span>
+                                    <span class="block text-[10px]">{{ __('clinic-compensation.remaining') }}</span>
                                 @endif
                                 {{ \App\Support\Currency::format($row['outstanding_total'], $row['currency']) }}
                             </td>
                             <td class="px-2.5 py-2 text-right" wire:key="salary-expenses-{{ $row['source_key'] }}">
                                 <div class="min-w-48 space-y-1">
-                                    <div class="whitespace-nowrap font-medium">{{ \App\Support\Currency::format($row['expense_total'], $row['currency']) }}</div>
-                                    @if(!empty($row['receipt_based']))
-                                        <div class="text-xs text-gray-500">{{ __('clinic-compensation.expense_basis') }}: {{ \App\Support\Currency::format($row['cumulative_expense_total'] ?? $row['expense_total'],$row['currency']) }}</div>
-                                    @endif
+                                    <div class="whitespace-nowrap font-medium">{{ \App\Support\Currency::format($row['cumulative_expense_total'] ?? $row['expense_total'], $row['currency']) }}</div>
                                     <details class="text-left">
-                                        <summary class="cursor-pointer text-[11px] font-medium text-primary-600">ხარჯების რედაქტირება</summary>
+                                        <summary class="cursor-pointer text-[11px] font-medium text-primary-600">{{ __('clinic-compensation.edit_expenses') }}</summary>
                                         <div class="mt-1.5 space-y-2">
                                             @foreach ($row['items'] as $item)
                                                 <div class="space-y-1 rounded-md border border-gray-100 p-1.5 dark:border-white/10">
@@ -263,13 +249,6 @@
                             <td class="whitespace-nowrap px-2.5 py-2 text-right">{{ \App\Support\Currency::format($row['base_total'], $row['currency']) }}</td>
                             <td class="whitespace-nowrap px-2.5 py-2 text-right font-semibold">
                                 {{ \App\Support\Currency::format($row['doctor_share'], $row['currency']) }}
-                                @if(!empty($row['receipt_based']))
-                                    <div class="text-xs text-gray-500">{{ __('clinic-compensation.allocated') }}: {{ \App\Support\Currency::format(array_sum(array_column($row['items'],'previous_compensation')),$row['currency']) }}</div>
-                                    <div class="text-xs text-gray-500">{{ __('clinic-compensation.cumulative') }}: {{ \App\Support\Currency::format($row['cumulative_paid_total'],$row['currency']) }}</div>
-                                    <div class="text-xs text-gray-500">{{ __('clinic-compensation.carry') }}: {{ \App\Support\Currency::format($row['carry_forward_compensation'],$row['currency']) }}</div>
-                                    <div class="text-xs text-gray-500">{{ __('clinic-compensation.period') }}: {{ \App\Support\Currency::format($row['period_compensation'],$row['currency']) }}</div>
-                                    <div class="text-xs text-gray-500">{{ __('clinic-compensation.period_math') }}: {{ \App\Support\Currency::format($row['period_mathematical_doctor_entitlement'] ?? $row['period_compensation'],$row['currency']) }}</div>
-                                @endif
                                 @foreach ($row['items'] as $item)
                                     @if ($item['requires_salary_approval'] ?? false)
                                         <div class="flex items-center justify-end gap-2 text-[10px] font-normal" wire:key="discount-salary-approval-{{ $item['id'] }}">
@@ -294,6 +273,8 @@
             </table>
         </div>
     @endif
+
+    @include('filament.resources.doctors.salary-accounting-details', ['accountingRows' => $visitRows ?? $report['details']])
 
     @if (! empty($report['owner_split_income']))
         <div class="rounded-lg border border-gray-200 dark:border-white/10">
