@@ -132,7 +132,7 @@ class SalarySettlement extends Model
             ->sortByDesc(fn (SalarySettlementItem $item): string => implode('|', [
                 $item->visit?->visit_date?->format('Y-m-d') ?? $item->labMainWork?->labCase?->case_date?->format('Y-m-d') ?? '0000-00-00',
                 str_pad((string) ($item->visit_id ?? $item->labMainWork?->lab_case_id), 20, '0', STR_PAD_LEFT),
-                str_pad((string) $item->visit_treatment_case_id, 20, '0', STR_PAD_LEFT),
+                str_pad((string) $item->source_procedure_id, 20, '0', STR_PAD_LEFT),
             ]))
             ->first();
     }

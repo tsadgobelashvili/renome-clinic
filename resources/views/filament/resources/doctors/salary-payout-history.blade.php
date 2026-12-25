@@ -47,7 +47,7 @@
                 @foreach($settlement->items as $item)
                     <div class="mt-2 flex flex-wrap justify-between gap-2">
                         @if($item->visit_id)
-                            <span>{{ $item->visit?->visit_date?->format('d.m.Y') }} · {{ $item->visit?->patient?->full_name }} · {{ $item->visitTreatmentCase?->display_name }} ×{{ $item->quantity_snapshot }}</span>
+                            <span>{{ $item->visit?->visit_date?->format('d.m.Y') }} · {{ $item->visit?->patient?->full_name }} · {{ ($item->visitTreatmentCase ?? $item->incrementalProcedure)?->display_name }} ×{{ $item->quantity_snapshot }}</span>
                         @else
                             <span>{{ $item->labMainWork?->labCase?->case_date?->format('d.m.Y') }} · {{ $item->labMainWork?->labCase?->patient?->lab_name }} · {{ strtoupper($item->labMainWork?->material ?? '') }} ×{{ $item->quantity_snapshot }}</span>
                         @endif

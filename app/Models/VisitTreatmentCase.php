@@ -45,7 +45,8 @@ class VisitTreatmentCase extends Model
 
     public function scopeSalaryUnsettled(Builder $query): Builder
     {
-        return $query->whereDoesntHave(
+        return $query->when(\App\Services\ClinicReceiptCompensation::installed(),fn ($q)=>$q
+            ->whereDoesntHave('incrementalSalaryItems.settlement',fn ($s)=>$s->where('status','confirmed')))->whereDoesntHave(
             'salarySettlementItem.settlement',
             fn (Builder $query): Builder => $query->where('status', 'confirmed'),
         );
@@ -208,6 +209,8 @@ class VisitTreatmentCase extends Model
     {
         return $this->hasOne(SalarySettlementItem::class);
     }
+
+    public function incrementalSalaryItems(): HasMany { return $this->hasMany(SalarySettlementItem::class,'incremental_procedure_id'); }
 
     public function getManipulationTotalAttribute(): float
     {

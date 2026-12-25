@@ -259,7 +259,8 @@ class ClinicPayrollCycleService
                 }
                 $this->settlements->settle($row['id'], $row['period_start'], $row['period_end'],
                     (float) $row['report']['percentage'], $actor->id,
-                    patientGroup: PatientGroup::CLINIC_SLUG, clinicPayrollCycleId: $cycle->id);
+                    patientGroup: PatientGroup::CLINIC_SLUG, clinicPayrollCycleId: $cycle->id,
+                    selectedVisitIds: ClinicReceiptCompensation::enabled() ? collect($row['report']['details'])->where('source_type','visit')->pluck('visit_id')->all() : null);
             }
             foreach ($snapshot['employees'] as $row) {
                 // Reuse the employee batch already loaded under the existing locks.
@@ -277,7 +278,7 @@ class ClinicPayrollCycleService
             $actual = $cycle->doctorSettlements()->whereNotIn('id', $previous['doctor_settlement_ids'] ?? [])->with('items')->get();
             $expectedItems = collect($snapshot['doctors'])->flatMap(fn ($row) => $row['report']['details'] ?? [])
                 ->flatMap(fn ($row) => $row['items'])->pluck('id')->sort()->values()->all();
-            $actualItems = $actual->flatMap->items->pluck('visit_treatment_case_id')->filter()->sort()->values()->all();
+            $actualItems = $actual->flatMap->items->pluck('source_procedure_id')->filter()->sort()->values()->all();
             $actualDoctorTotals = [];
             $actualByDoctor = [];
             foreach ($actual as $settlement) {
@@ -297,7 +298,7 @@ class ClinicPayrollCycleService
                     throw ValidationException::withMessages(['payroll' => __('clinic-payroll.stale')]);
                 }
             }
-            $fixedItems = $actual->flatMap->items->keyBy('visit_treatment_case_id');
+            $fixedItems = $actual->flatMap->items->keyBy('source_procedure_id');
             foreach (collect($snapshot['doctors'])->flatMap(fn ($row) => $row['report']['details'] ?? [])->flatMap(fn ($row) => $row['items']) as $item) {
                 $fixed = $fixedItems->get($item['id']);
                 foreach (['quantity' => 'quantity_snapshot', 'revenue' => 'revenue', 'paid_amount' => 'paid_amount_snapshot',

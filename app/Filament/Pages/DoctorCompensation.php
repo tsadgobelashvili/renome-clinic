@@ -270,19 +270,22 @@ class DoctorCompensation extends Page
     private function doctorRows(): Collection
     {
         $doctors = Doctor::query()->where('is_active', true)->orderBy('first_name')->orderBy('last_name')->get();
-        $totals = app(DoctorCompensationCalculator::class)->payableSummaries($doctors);
+        $calculator = app(DoctorCompensationCalculator::class);
+        $totals = $calculator->payableSummaries($doctors);
+        $reviews = $calculator->clinicOwnerReviews;
 
-        return $doctors->map(function (Doctor $doctor) use ($totals): array {
+        return $doctors->map(function (Doctor $doctor) use ($totals, $reviews): array {
             $sources = $totals[$doctor->id] ?? [];
 
             return [
                 'key' => 'doctor-'.$doctor->id, 'type' => 'doctor', 'id' => $doctor->id,
+                'compensation_review_required' => !empty($reviews[$doctor->id]),
                 'manual_cases_pending' => app(IsraeliManualLabSalaryCases::class)->eligible($doctor, until: today()->toDateString())->isNotEmpty(),
                 'name' => $doctor->full_name, 'role' => $doctor->specialty ?: __('salaries.doctor'),
-                'sources' => $sources, 'source' => collect($sources['clinic'] ?? [])->sum() > 0 ? 'clinic' : 'israeli',
+                'sources' => $sources, 'source' => !empty($reviews[$doctor->id]) || collect($sources['clinic'] ?? [])->sum() > 0 ? 'clinic' : 'israeli',
                 'payday' => null, 'payment_method' => null,
             ];
-        })->filter(fn ($row) => $row['manual_cases_pending'] || collect($row['sources'])->flatten()->contains(fn ($amount) => $amount > 0))->values();
+        })->filter(fn ($row) => $row['compensation_review_required'] || $row['manual_cases_pending'] || collect($row['sources'])->flatten()->contains(fn ($amount) => $amount > 0))->values();
     }
 
     private function employeeRows(): Collection

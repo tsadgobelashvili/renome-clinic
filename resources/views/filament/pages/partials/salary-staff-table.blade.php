@@ -15,7 +15,9 @@
                 @forelse ($staffRows as $row)
                     @php($open = $row['type'] === 'doctor' ? "openDoctorSalary({$row['id']}, '{$row['source']}')" : ($row['can_open'] ? "openEmployeeSalary({$row['id']}, '{$row['source']}', {$row['entry_id']})" : null))
                     <tr wire:key="salary-row-{{ $row['key'] }}" @if ($open) role="button" tabindex="0" wire:click="{{ $open }}" wire:keydown.enter="{{ $open }}" wire:keydown.space.prevent="{{ $open }}" @endif class="group transition-colors hover:bg-primary-50/60 focus:bg-primary-50/60 focus:outline-none dark:hover:bg-primary-500/5 {{ $open ? 'cursor-pointer' : '' }}">
-                        <td class="px-3 py-3 font-semibold text-gray-950 group-hover:text-primary-700 dark:text-white">{{ $row['name'] }}</td>
+                        <td class="px-3 py-3 font-semibold text-gray-950 group-hover:text-primary-700 dark:text-white">{{ $row['name'] }}
+                            @if($row['compensation_review_required'] ?? false)<div role="alert" class="text-xs text-danger-600">{{ __('clinic-compensation.review') }}</div>@endif
+                        </td>
                         <td class="px-3 py-3 text-gray-600 dark:text-gray-300">{{ $row['role'] }}</td>
                         <td class="px-3 py-3 font-semibold tabular-nums text-gray-950 dark:text-white">
                             @if ($row['type'] === 'doctor')

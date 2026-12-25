@@ -11,7 +11,7 @@ class SalarySettlementItem extends Model
     protected static function booted(): void
     {
         $protectManualSnapshot = function (self $item): void {
-            if ($item->getRawOriginal('manual_case_snapshot') !== null) {
+            if ($item->getRawOriginal('manual_case_snapshot') !== null || $item->getRawOriginal('incremental_procedure_id') !== null) {
                 throw ValidationException::withMessages(['manual_case_amounts' => __('salary-payout.immutable')]);
             }
         };
@@ -20,7 +20,7 @@ class SalarySettlementItem extends Model
     }
 
     protected $fillable = [
-        'manual_lab_case_id', 'manual_case_snapshot',
+        'manual_lab_case_id', 'manual_case_snapshot', 'incremental_procedure_id',
         'salary_settlement_id', 'visit_id', 'visit_treatment_case_id', 'lab_main_work_id',
         'quantity_snapshot', 'unit_rate_snapshot',
         'revenue', 'direct_expense', 'salary_base', 'doctor_share',
@@ -71,4 +71,8 @@ class SalarySettlementItem extends Model
     {
         return $this->belongsTo(LabMainWork::class);
     }
+
+    public function incrementalProcedure(): BelongsTo { return $this->belongsTo(VisitTreatmentCase::class,'incremental_procedure_id'); }
+    public function receiptAllocation(): \Illuminate\Database\Eloquent\Relations\HasOne { return $this->hasOne(ClinicCompensationAllocation::class); }
+    public function getSourceProcedureIdAttribute(): ?int { return $this->visit_treatment_case_id ?? $this->incremental_procedure_id; }
 }

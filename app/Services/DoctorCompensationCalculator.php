@@ -20,6 +20,7 @@ use Illuminate\Validation\ValidationException;
 
 class DoctorCompensationCalculator
 {
+    public array $clinicOwnerReviews = [];
     public const GROUP_ALL = 'all';
 
     /** Leave ordinary zero-payable work available for a later payment. Explicit
@@ -39,6 +40,10 @@ class DoctorCompensationCalculator
 
     public function defaultPeriodStart(int $doctorId, string $patientGroup = self::GROUP_ALL): string
     {
+        if (ClinicReceiptCompensation::enabled() && $patientGroup === PatientGroup::CLINIC_SLUG) {
+            $rows = $this->calculate($doctorId,'1900-01-01',today()->toDateString(),patientGroup:$patientGroup)['details'];
+            return collect($rows)->map(fn ($row)=>$row['receipt_dates'][0] ?? date('Y-m-d',strtotime($row['visit_date'])))->min() ?: today()->toDateString();
+        }
         $firstVisitDate = Visit::query()
             ->where('doctor_id', $doctorId)
             ->when($patientGroup !== self::GROUP_ALL, fn (Builder $query): Builder => $query
@@ -69,6 +74,18 @@ class DoctorCompensationCalculator
 
     public function eligibleVisitsQuery(int $doctorId, string $from, string $until, string $patientGroup = self::GROUP_ALL): Builder
     {
+        if (ClinicReceiptCompensation::enabled()) {
+            return Visit::withCancelled()->where('doctor_id',$doctorId)->whereDate('visit_date','<=',min($until,today()->toDateString()))
+                ->when($patientGroup !== self::GROUP_ALL,fn ($q)=>$q->where(fn ($group)=>$group
+                    ->whereHas('patient.patientGroup',fn ($g)=>$g->where('slug',$patientGroup))
+                    ->when($patientGroup === PatientGroup::CLINIC_SLUG,fn ($history)=>$history->orWhere(fn ($old)=>ClinicReceiptCompensation::historicalScope($old)))))
+                ->where(function ($q) use ($from) {
+                    $q->where(fn ($receipt)=>ClinicReceiptCompensation::visitScope($receipt))
+                        ->orWhere(fn ($legacy)=>$legacy->whereNull('cancelled_at')->whereDate('visit_date','>=',$from)
+                            ->whereHas('treatmentCaseItems',fn ($items)=>$this->unsettledItems($items)));
+                })->where(fn ($eligible)=>$eligible->whereHas('treatmentCaseItems',fn ($items)=>$items->salaryEligible())
+                    ->orWhere(fn ($historical)=>ClinicReceiptCompensation::historicalScope($historical)));
+        }
         return Visit::query()
             ->where('doctor_id', $doctorId)
             ->whereDate('visit_date', '>=', $from)
@@ -82,6 +99,7 @@ class DoctorCompensationCalculator
     public function cutoffVisitOptions(int $doctorId, string $from, string $until, ?string $search = null, string $patientGroup = self::GROUP_ALL): array
     {
         $query = $this->eligibleVisitsQuery($doctorId, $from, $until, $patientGroup);
+        if (ClinicReceiptCompensation::enabled()) $query->whereKey(collect($this->calculate($doctorId,$from,$until,patientGroup:$patientGroup)['details'])->pluck('visit_id')->filter()->all());
 
         if (filled($search)) {
             $normalizedSearch = mb_strtolower(trim((string) $search));
@@ -103,7 +121,7 @@ class DoctorCompensationCalculator
 
         return $this->orderedVisits($query)
             ->with(['patient', 'treatmentCaseItems' => fn ($query) => $query
-                ->salaryUnsettled()->with('treatmentCase')])
+                ->when(!ClinicReceiptCompensation::enabled(),fn ($q)=>$q->salaryUnsettled())->with('treatmentCase')])
             ->limit(50)
             ->get()
             ->mapWithKeys(fn (Visit $visit): array => [$visit->getKey() => $this->cutoffVisitLabelFromModel($visit)])
@@ -113,6 +131,7 @@ class DoctorCompensationCalculator
     public function cutoffVisitLabel(int $doctorId, string $from, string $until, int $visitId, string $patientGroup = self::GROUP_ALL): ?string
     {
         $visit = $this->eligibleVisitsQuery($doctorId, $from, $until, $patientGroup)
+            ->when(ClinicReceiptCompensation::enabled(),fn ($q)=>$q->whereKey(collect($this->calculate($doctorId,$from,$until,patientGroup:$patientGroup)['details'])->pluck('visit_id')->filter()->all()))
             ->whereKey($visitId)
             ->with('patient')
             ->first();
@@ -137,6 +156,9 @@ class DoctorCompensationCalculator
         ?array $selectedOwnerShareIds = null,
         ?array $selectedVisitIds = null,
     ): array {
+        if (ClinicReceiptCompensation::enabled()) {
+            validator(['from'=>$from,'until'=>$until],['from'=>'required|date_format:Y-m-d','until'=>'required|date_format:Y-m-d|after_or_equal:from'])->validate();
+        }
         $approvedFullDiscountItems = array_fill_keys(array_map('intval', array_filter(
             $approvedFullDiscountItemIds,
             fn (mixed $id): bool => (is_int($id) || (is_string($id) && ctype_digit($id))) && (int) $id > 0,
@@ -162,7 +184,8 @@ class DoctorCompensationCalculator
             $visitsQuery->whereKey($selectedVisitIds);
         }
         if ($selectedVisitItemIds !== null) {
-            $visitsQuery->whereHas('treatmentCaseItems', fn (Builder $query) => $this->unsettledItems($query)->whereKey($selectedVisitItemIds));
+            $visitsQuery->whereHas('treatmentCaseItems', fn (Builder $query) => $query
+                ->when(!ClinicReceiptCompensation::enabled(),fn ($q)=>$this->unsettledItems($q))->whereKey($selectedVisitItemIds));
         }
         if ($israeliLabOnly) {
             if (! $doctor->israeli_visit_salary_type) {
@@ -189,13 +212,21 @@ class DoctorCompensationCalculator
         $visits = $this->orderedVisits($visitsQuery)
             ->with(['doctor', 'patient.patientGroup', 'payments', 'treatmentCaseItems' => fn ($query) => $query
                 ->when($selectedVisitItemIds !== null, fn ($query) => $query->whereKey($selectedVisitItemIds))
-                ->salaryUnsettled()->withSalaryEligibility()->with(['treatmentCase', 'directExpenses'])])
+                ->when(!ClinicReceiptCompensation::enabled(),fn ($q)=>$q->salaryUnsettled())
+                ->withSalaryEligibility()->with(['treatmentCase', 'directExpenses','salarySettlementItem.settlement'])])
             ->get();
 
         $this->preloadIsraeliVisitSalary($visits);
-        $details = $visits->map(fn (Visit $visit): array => $this->calculateVisit(
-            $visit, $percentage, $categoryPercentages, $useCategoryPercentages, $approvedFullDiscountItems,
-        ))->values()->all();
+        $receipt = app(ClinicReceiptCompensation::class);
+        if (ClinicReceiptCompensation::enabled()) $receipt->prepare($visits);
+        $details = $visits->map(function (Visit $visit) use ($receipt,$from,$until,$percentage,$categoryPercentages,$useCategoryPercentages,$approvedFullDiscountItems) {
+            if (ClinicReceiptCompensation::applies($visit)) {
+                return $receipt->residual($visit,$until,fn ($asOf)=>$this->calculateVisit($asOf,$percentage,$categoryPercentages,$categoryPercentages->isNotEmpty(),$approvedFullDiscountItems),$from);
+            }
+            if (ClinicReceiptCompensation::enabled()) $visit->setRelation('treatmentCaseItems',$visit->treatmentCaseItems
+                ->filter(fn ($item)=>$item->salarySettlementItem?->settlement?->status !== 'confirmed'));
+            return $this->calculateVisit($visit,$percentage,$categoryPercentages,$useCategoryPercentages,$approvedFullDiscountItems);
+        })->filter(fn ($row)=>empty($row['receipt_based']) || $row['doctor_share']>0 || $row['counterpart_share']>0 || !empty($row['owner_review_reasons']))->values()->all();
 
         if (in_array($patientGroup, [self::GROUP_ALL, PatientGroup::ISRAEL_PARTNER_SLUG], true)) {
             $labDetails = app(IsraeliLabSalaryItems::class)->eligible($doctor, $from, $until)
@@ -347,15 +378,40 @@ class DoctorCompensationCalculator
             $totals[$doctorId][$source][$currency] = round(($totals[$doctorId][$source][$currency] ?? 0) + $amount, 2);
         };
 
+        if (ClinicReceiptCompensation::enabled()) {
+            $this->clinicOwnerReviews = [];
+            Visit::withCancelled()->whereIn('doctor_id',$doctors->keys())->whereDate('visit_date','<=',today())
+                ->where(fn ($q)=>ClinicReceiptCompensation::visitScope($q))
+                ->with(['doctor','patient.patientGroup','payments','treatmentCaseItems'=>fn ($q)=>$q->withSalaryEligibility()->with(['treatmentCase','directExpenses'])])
+                ->chunkById(100,function ($visits) use ($doctors,$add,$clinicCycle) {
+            $receipt = app(ClinicReceiptCompensation::class);
+            $receipt->prepare($visits);
+            foreach ($visits as $visit) {
+                $doctor = $doctors[$visit->doctor_id];
+                $categories = collect($doctor->compensation_category_percentages ?? []);
+                $row = $receipt->residual($visit,today()->toDateString(),fn ($asOf)=>$this->calculateVisit($asOf,(float)$doctor->compensation_percentage,$categories,$categories->isNotEmpty()));
+                if ($row['owner_review_reasons']) $this->clinicOwnerReviews[$doctor->id][$visit->id] = $row['owner_review_reasons'];
+                $add($doctor->id,'clinic',$row['currency'],$row['doctor_share']);
+                if ($clinicCycle && $row['owner_split']) {
+                    $other = $doctors->first(fn ($candidate)=>$candidate->id !== $doctor->id && $candidate->owner_split_key !== null);
+                    if ($other) $add($other->id,'clinic',$row['currency'],$row['counterpart_share']);
+                }
+            }
+                });
+        }
+
         Visit::query()
             ->select(['id', 'doctor_id', 'currency', 'total_price', 'discount_type', 'discount_value', 'discount_amount', 'cancelled_at', 'owner_split_override'])
             ->selectSub(DB::table('payments')
                 ->selectRaw('COALESCE(SUM(amount), 0)')->whereColumn('visit_id', 'visits.id')
-                ->whereColumn('currency', 'visits.currency'), 'salary_paid')
+                ->whereColumn('currency', 'visits.currency')->whereNull('deleted_at'), 'salary_paid')
             ->whereIn('doctor_id', $doctors->keys())
             ->when($clinicCycle, fn ($query) => $query->whereHas('doctor', fn ($query) => $query->where('is_active', true)))
             ->whereDate('visit_date', '<=', today())
             ->whereHas('patient.patientGroup', fn (Builder $query) => $query->where('slug', PatientGroup::CLINIC_SLUG))
+            ->when(ClinicReceiptCompensation::enabled(),fn ($q)=>$q->where(fn ($legacy)=>$legacy
+                ->where('visit_type','!=','treatment')->orWhere(fn ($full)=>$full->where('discount_type','percent')->where('discount_value',100)
+                    ->whereDoesntHave('treatmentCaseItems.incrementalSalaryItems')))->whereNot(fn ($historical)=>ClinicReceiptCompensation::historicalScope($historical)))
             ->whereHas('treatmentCaseItems', fn (Builder $query) => $this->unsettledItems($query))
             ->with(['treatmentCaseItems' => fn ($query) => $query->salaryUnsettled()
                 ->select(['id', 'visit_id', 'treatment_case_id', 'lab_main_work_id', 'quantity', 'unit_price'])

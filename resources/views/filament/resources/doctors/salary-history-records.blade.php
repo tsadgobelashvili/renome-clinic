@@ -148,7 +148,7 @@
                                                 · Visit #{{ $ownerShare->visit_id }}
                                                 · Settlement #{{ $ownerShare->source_salary_settlement_id }}
                                                 @if ($sourceItems->isNotEmpty())
-                                                    <span class="text-gray-500">· {{ $sourceItems->map(fn ($item) => $item->visitTreatmentCase?->display_name)->filter()->implode(', ') }}</span>
+                                                    <span class="text-gray-500">· {{ $sourceItems->map(fn ($item) => ($item->visitTreatmentCase ?? $item->incrementalProcedure)?->display_name)->filter()->implode(', ') }}</span>
                                                 @endif
                                             </div>
                                             <strong class="whitespace-nowrap text-primary-700 dark:text-primary-300">
@@ -190,9 +190,10 @@
                                                     <div class="space-y-0.5">
                                                         @foreach ($items as $item)
                                                             <div>
-                                                                {{ $item->visitTreatmentCase?->display_name ?? ($item->labMainWork ? 'Zircon' : '—') }}
+                                                                {{ ($item->visitTreatmentCase ?? $item->incrementalProcedure)?->display_name ?? ($item->labMainWork ? 'Zircon' : '—') }}
+                                                                @if($item->incremental_procedure_id)<div class="text-xs text-gray-500">{{ __('clinic-compensation.increment') }}</div>@endif
                                                                 <span class="whitespace-nowrap text-gray-500">
-                                                                    ×{{ max(1, (int) ($item->quantity_snapshot ?? $item->visitTreatmentCase?->quantity ?? 1)) }}
+                                                                    ×{{ max(1, (int) ($item->quantity_snapshot ?? ($item->visitTreatmentCase ?? $item->incrementalProcedure)?->quantity ?? 1)) }}
                                                                     @if ($item->unit_rate_snapshot)
                                                                         · {{ \App\Support\Currency::format((float) $item->unit_rate_snapshot, $settlement->currency) }}/unit
                                                                     @endif

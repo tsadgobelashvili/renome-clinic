@@ -16,10 +16,12 @@ class DoctorSalaryHistory
                 'payouts.allocations', 'roundingClosure',
                 'items.visit.patient',
                 'items.visitTreatmentCase.treatmentCase',
+                'items.incrementalProcedure.treatmentCase',
                 'items.labMainWork.labCase.patient',
                 'incomingOwnerShares.sourceDoctor',
                 'incomingOwnerShares.visit.patient',
                 'incomingOwnerShares.sourceSettlement.items.visitTreatmentCase.treatmentCase',
+                'incomingOwnerShares.sourceSettlement.items.incrementalProcedure.treatmentCase',
             ])
             ->latest('settled_at')
             ->latest('id')

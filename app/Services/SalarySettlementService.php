@@ -54,14 +54,32 @@ class SalarySettlementService
 
         abort_if(($selectedManualCaseIds !== [] || $manualCaseAmounts !== []) && $patientGroup !== PatientGroup::ISRAEL_PARTNER_SLUG, 422);
 
-        return DB::transaction(function () use ($doctorId, $from, $until, $percentage, $userId, $cutoffVisitId, $patientGroup, $paymentCurrency, $exchangeRate, $actualPaidUsd, $selectedLabWorkIds, $israeliLabOnly, $approvedFullDiscountItemIds, $clinicPayrollCycleId, $deferIsraeliPayment, $manualCaseAmounts, $selectedManualCaseIds, $selectedVisitIds): array {
+        $requestedVisitSelection = $selectedVisitIds !== null;
+        if ($requestedVisitSelection) {
+            validator(['selected_visit_ids' => $selectedVisitIds], ['selected_visit_ids' => 'array', 'selected_visit_ids.*' => 'integer|min:1|distinct'])->validate();
+            $selectedVisitIds = array_map('intval', $selectedVisitIds);
+        }
+        return DB::transaction(function () use ($doctorId, $from, $until, $percentage, $userId, $cutoffVisitId, $patientGroup, $paymentCurrency, $exchangeRate, $actualPaidUsd, $selectedLabWorkIds, $israeliLabOnly, $approvedFullDiscountItemIds, $clinicPayrollCycleId, $deferIsraeliPayment, $manualCaseAmounts, $selectedManualCaseIds, $selectedVisitIds, $requestedVisitSelection): array {
             if ($patientGroup !== PatientGroup::CLINIC_SLUG) {
                 IsraeliFinanceBalanceLock::acquire();
             }
             // Serialize payouts and undo, including generated Owner Split counterparts.
             Doctor::query()->where(fn ($query) => $query->whereKey($doctorId)->orWhereNotNull('owner_split_key'))
                 ->orderBy('id')->lockForUpdate()->get();
-            if ($selectedVisitIds !== null) {
+            if (ClinicReceiptCompensation::enabled() && in_array($patientGroup,[PatientGroup::CLINIC_SLUG,DoctorCompensationCalculator::GROUP_ALL],true)) {
+                // Parent visit first: the same order used by patient payment/correction workflows.
+                // Bound the request to locked visits; newly arriving work waits for the next review.
+                $locked = $this->calculator->eligibleVisitsQuery($doctorId,$from,$until,$patientGroup)
+                    ->when($selectedVisitIds !== null,fn ($q)=>$q->whereKey($selectedVisitIds))->orderBy('id')->lockForUpdate()->pluck('id')->all();
+                if (! $requestedVisitSelection) $selectedVisitIds = $locked;
+                VisitTreatmentCase::whereIn('visit_id',$locked)->orderBy('id')->lockForUpdate()->get();
+                \App\Models\DirectExpense::whereIn('visit_treatment_case_id',VisitTreatmentCase::whereIn('visit_id',$locked)->select('id'))
+                    ->orderBy('id')->lockForUpdate()->get();
+                \App\Models\TreatmentCase::whereIn('id',VisitTreatmentCase::whereIn('visit_id',$locked)->select('treatment_case_id'))
+                    ->orderBy('id')->lockForUpdate()->get();
+                \App\Models\Payment::withTrashed()->whereIn('visit_id',$locked)->orderBy('id')->lockForUpdate()->get();
+            }
+            if ($selectedVisitIds !== null && $requestedVisitSelection) {
                 validator(['selected_visit_ids' => $selectedVisitIds], ['selected_visit_ids' => 'array', 'selected_visit_ids.*' => 'integer|min:1|distinct'])->validate();
                 $selectedVisitIds = array_map('intval', $selectedVisitIds);
                 $available = $this->calculator->calculate($doctorId, $from, $until, $percentage, $cutoffVisitId, $patientGroup, $selectedLabWorkIds, $israeliLabOnly, $approvedFullDiscountItemIds);
@@ -73,7 +91,11 @@ class SalarySettlementService
             $manual = app(IsraeliManualLabSalaryCases::class);
             $manual->lockGroups($selectedManualCaseIds);
             $manual->approve(Doctor::findOrFail($doctorId), $from, $until, $selectedManualCaseIds, $manualCaseAmounts, $userId);
-            $report = $this->calculator->finalizableClinicReport($this->calculator->calculate($doctorId, $from, $until, $percentage, $cutoffVisitId, $patientGroup, $selectedLabWorkIds, $israeliLabOnly, $approvedFullDiscountItemIds, $manualCaseAmounts, $selectedManualCaseIds, selectedVisitIds: $selectedVisitIds));
+            $report = $this->calculator->calculate($doctorId, $from, $until, $percentage, $cutoffVisitId, $patientGroup, $selectedLabWorkIds, $israeliLabOnly, $approvedFullDiscountItemIds, $manualCaseAmounts, $selectedManualCaseIds, selectedVisitIds: $selectedVisitIds);
+            if (collect($report['details'])->contains(fn ($row)=>!empty($row['owner_review_reasons']))) {
+                throw ValidationException::withMessages(['payroll'=>__('clinic-compensation.review')]);
+            }
+            $report = $this->calculator->finalizableClinicReport($report);
             $items = collect($report['details'])->flatMap(fn (array $row): array => $row['items']);
             $visitItemIds = $items->where('source_type', 'visit')->pluck('id')->all();
             $labItemIds = $items->where('source_type', 'lab')->pluck('id')->all();
@@ -122,9 +144,9 @@ class SalarySettlementService
                         'currency' => $currency,
                         ...$payment,
                         'patient_group_slug' => $groupSlug,
-                        'performed_total' => round((float) $rows->sum(
-                            $groupSlug === PatientGroup::ISRAEL_PARTNER_SLUG ? 'work_total' : 'total_value'
-                        ), 2),
+                        'performed_total' => round((float) $rows->sum(fn ($row)=>!empty($row['receipt_based'])
+                            ? $row['incremental_performed_total']
+                            : $row[$groupSlug === PatientGroup::ISRAEL_PARTNER_SLUG ? 'work_total' : 'total_value']), 2),
                         'paid_amount' => round((float) $rows->sum('paid_total'), 2),
                         'outstanding_amount' => round((float) $rows->sum('outstanding_total'), 2),
                         'direct_expense_total' => round((float) $rows->sum('expense_total'), 2),
@@ -142,11 +164,12 @@ class SalarySettlementService
 
                     $rows->each(function (array $row) use ($settlement, $groupSlug): void {
                         foreach ($row['items'] as $item) {
-                            $settlement->items()->create([
+                            $detail = $settlement->items()->create([
                                 'manual_lab_case_id' => $item['manual_lab_case_id'] ?? null,
                                 'manual_case_snapshot' => $item['manual_case_snapshot'] ?? null,
                                 'visit_id' => $row['visit_id'],
-                                'visit_treatment_case_id' => $item['source_type'] === 'visit' ? $item['id'] : null,
+                                'visit_treatment_case_id' => $item['source_type'] === 'visit' && empty($item['receipt_allocation']) ? $item['id'] : null,
+                                ...(!empty($item['receipt_allocation']) ? ['incremental_procedure_id'=>$item['id']] : []),
                                 'lab_main_work_id' => $item['source_type'] === 'lab' ? $item['id'] : null,
                                 'quantity_snapshot' => $item['quantity'],
                                 'unit_rate_snapshot' => $item['unit_rate'] ?? null,
@@ -167,6 +190,10 @@ class SalarySettlementService
                                 'salary_approved' => $item['salary_approved'] ?? null,
                                 'patient_group_slug' => $groupSlug,
                             ]);
+                            if (!empty($item['receipt_allocation'])) {
+                                $detail->setRelation('settlement',$settlement);
+                                app(ClinicReceiptCompensation::class)->record($detail,$item['receipt_allocation']);
+                            }
                         }
                     });
 
