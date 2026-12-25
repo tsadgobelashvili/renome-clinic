@@ -1,4 +1,10 @@
 <div class="space-y-4">
+    @php
+        $payableRows = collect($visitRows ?? $report['details'])->filter(fn ($row) =>
+            empty($row['owner_review_reasons']) && empty($row['historical_rounding_information'])
+            && (\App\Support\Money::minorUnits($row['doctor_share'] ?? 0) > 0
+                || \App\Support\Money::minorUnits($row['counterpart_share'] ?? 0) > 0));
+    @endphp
     @error('payroll')<p class="text-sm text-danger-600">{{ $message }}</p>@enderror
     @if ($lastSettled['last_settled_at'] ?? null)
         <div class="rounded-lg border border-primary-200 bg-primary-50 px-3 py-2 text-xs text-primary-800 dark:border-primary-500/30 dark:bg-primary-500/10 dark:text-primary-200">
@@ -11,6 +17,8 @@
     @endif
 
     @if (! empty($report['owner_split_preview']))
+        <details class="text-xs">
+            <summary class="cursor-pointer text-gray-600 dark:text-gray-300">{{ __('clinic-compensation.details') }}</summary>
         <div class="space-y-2 rounded-lg border border-primary-200 bg-primary-50/60 px-3 py-2.5 dark:border-primary-500/30 dark:bg-primary-500/10">
             <div class="flex items-center gap-2">
                 <span class="rounded-full bg-primary-100 px-2 py-0.5 text-[10px] font-semibold text-primary-700 dark:bg-primary-500/20 dark:text-primary-300">OWNER SPLIT</span>
@@ -24,6 +32,7 @@
                 </div>
             @endforeach
         </div>
+        </details>
     @endif
 
     @forelse ($report['totals'] as $currency => $totals)
@@ -79,7 +88,7 @@
         </div>
     @endif
 
-    @if ($visitRows ?? $report['details'])
+    @if ($payableRows->isNotEmpty())
         <div class="overflow-x-auto rounded-lg border border-gray-200 dark:border-white/10">
             <table class="w-full min-w-[1180px] text-xs">
                 <thead class="bg-gray-50 text-[11px] font-medium text-gray-500 dark:bg-white/5">
@@ -97,7 +106,7 @@
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-gray-100 dark:divide-white/10">
-                    @foreach (($visitRows ?? $report['details']) as $row)
+                    @foreach ($payableRows as $row)
                         <tr
                             @class([
                                 'align-top',
@@ -249,23 +258,7 @@
                             <td class="whitespace-nowrap px-2.5 py-2 text-right">{{ \App\Support\Currency::format($row['base_total'], $row['currency']) }}</td>
                             <td class="whitespace-nowrap px-2.5 py-2 text-right font-semibold">
                                 {{ \App\Support\Currency::format($row['doctor_share'], $row['currency']) }}
-                                @foreach ($row['items'] as $item)
-                                    @if ($item['requires_salary_approval'] ?? false)
-                                        <div class="flex items-center justify-end gap-2 text-[10px] font-normal" wire:key="discount-salary-approval-{{ $item['id'] }}">
-                                            <span title="{{ __('discount-salary.potential') }}">{{ \App\Support\Currency::format($item['potential_doctor_share'], $row['currency']) }}</span>
-                                            <label class="inline-flex cursor-pointer items-center gap-1 whitespace-nowrap">
-                                                {{ __('discount-salary.pay') }}
-                                                <x-filament::input.checkbox
-                                                    :value="(string) $item['id']"
-                                                    :attributes="new \Illuminate\View\ComponentAttributeBag([
-                                                        'wire:model.live' => $approvalStatePath,
-                                                        'aria-label' => __('discount-salary.pay').' — '.$item['name'],
-                                                    ])"
-                                                />
-                                            </label>
-                                        </div>
-                                    @endif
-                                @endforeach
+                                @include('filament.resources.doctors.salary-procedure-approval')
                             </td>
                         </tr>
                     @endforeach
@@ -274,6 +267,23 @@
         </div>
     @endif
 
+    @php
+        $approvalRows = collect($visitRows ?? $report['details'])->filter(fn ($row) =>
+            empty($row['owner_review_reasons']) && empty($row['historical_rounding_information'])
+            && !$payableRows->contains('source_key', $row['source_key'])
+            && collect($row['items'])->contains(fn ($item) => $item['requires_salary_approval'] ?? false));
+    @endphp
+    @if ($approvalRows->isNotEmpty())
+        <details class="rounded-lg border border-gray-200 text-xs dark:border-white/10">
+            <summary class="cursor-pointer px-3 py-2">{{ __('discount-salary.pay') }}</summary>
+            @foreach ($approvalRows as $row)
+                <div class="flex items-center justify-between gap-2 px-3 py-2">
+                    <span>{{ $row['visit_date'] }} · {{ $row['patient'] }}</span>
+                    <div>@include('filament.resources.doctors.salary-procedure-approval')</div>
+                </div>
+            @endforeach
+        </details>
+    @endif
     @include('filament.resources.doctors.salary-accounting-details', ['accountingRows' => $visitRows ?? $report['details']])
 
     @if (! empty($report['owner_split_income']))
