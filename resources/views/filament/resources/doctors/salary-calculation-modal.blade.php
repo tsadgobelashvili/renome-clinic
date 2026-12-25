@@ -2,6 +2,9 @@
     @foreach($report['details'] ?? [] as $reviewRow)
         @if(!empty($reviewRow['owner_review_reasons']))
             <p role="alert" class="text-danger-600">{{ __('clinic-compensation.review') }} — Visit #{{ $reviewRow['visit_id'] }}</p>
+            @if(!empty($reviewRow['expense_evidence']))
+                <p role="alert" class="text-sm text-danger-600">{{ __('clinic-compensation.expense_conflict') }}</p>
+            @endif
         @endif
     @endforeach
     @error('payroll')<p class="text-sm text-danger-600">{{ $message }}</p>@enderror
@@ -190,6 +193,9 @@
                             <td class="px-2.5 py-2 text-right" wire:key="salary-expenses-{{ $row['source_key'] }}">
                                 <div class="min-w-48 space-y-1">
                                     <div class="whitespace-nowrap font-medium">{{ \App\Support\Currency::format($row['expense_total'], $row['currency']) }}</div>
+                                    @if(!empty($row['receipt_based']))
+                                        <div class="text-xs text-gray-500">{{ __('clinic-compensation.expense_basis') }}: {{ \App\Support\Currency::format($row['cumulative_expense_total'] ?? $row['expense_total'],$row['currency']) }}</div>
+                                    @endif
                                     <details class="text-left">
                                         <summary class="cursor-pointer text-[11px] font-medium text-primary-600">ხარჯების რედაქტირება</summary>
                                         <div class="mt-1.5 space-y-2">
@@ -259,6 +265,7 @@
                                     <div class="text-xs text-gray-500">{{ __('clinic-compensation.cumulative') }}: {{ \App\Support\Currency::format($row['cumulative_paid_total'],$row['currency']) }}</div>
                                     <div class="text-xs text-gray-500">{{ __('clinic-compensation.carry') }}: {{ \App\Support\Currency::format($row['carry_forward_compensation'],$row['currency']) }}</div>
                                     <div class="text-xs text-gray-500">{{ __('clinic-compensation.period') }}: {{ \App\Support\Currency::format($row['period_compensation'],$row['currency']) }}</div>
+                                    <div class="text-xs text-gray-500">{{ __('clinic-compensation.period_math') }}: {{ \App\Support\Currency::format($row['period_mathematical_doctor_entitlement'] ?? $row['period_compensation'],$row['currency']) }}</div>
                                 @endif
                                 @foreach ($row['items'] as $item)
                                     @if ($item['requires_salary_approval'] ?? false)

@@ -2,6 +2,8 @@
 
 Prepared against published commit `97dc9d230f5be32a28a7480538ef7e6daa4a9556`.
 Implementation is disabled by default (`CLINIC_INCREMENTAL_COMPENSATION=false`).
+For the follow-up legacy Owner Split proof, expense reconciliation and rounding
+corrections, see [the compatibility report](clinic-legacy-owner-compensation.md).
 No production data was used. No payouts or historical backfills run on deployment.
 
 ## Calculation and historical evidence
@@ -35,7 +37,7 @@ Original settlements and receipt/cash records are not updated by the calculator.
 
 Complete legacy snapshots offset subsequent compensation without being backfilled
 or rewritten. Missing evidence, identity/currency conflicts, incompatible rates,
-legacy Owner Split evidence without an unambiguous policy, changed eligibility or
+unproved legacy Owner Split evidence, changed eligibility or
 a recalculated entitlement below confirmed allocations are flagged for Owner
 review and withheld. There is no new override that fabricates missing history,
 silently reinterprets it, claws back money, or changes a historical payout.

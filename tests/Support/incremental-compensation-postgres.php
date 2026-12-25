@@ -58,8 +58,15 @@ if ($mode === 'worker') {
     catch (\Illuminate\Validation\ValidationException $e) { echo 'rejected'; }
     exit;
 }
+if ($mode === 'helpers') return;
 $results=[];
-$test=function(string $name,callable $body) use (&$results) {
+$test=function(string $name,callable $body) use (&$results,$mode) {
+    if ($mode === 'affected' && in_array($name,[
+        'forged visit selections remain rejected and do not create allocations',
+        'incremental payroll cycle preview and finalized amounts agree and retain Owner authorization',
+        'insufficient cash payout fails atomically without changing cash or allocation history',
+        'explicit cash payout uses existing held-cash rules and preserves the closed cashier day',
+    ],true)) return;
     DB::beginTransaction();
     try { syntheticOwner(); $body(); $results[]=$name; echo "PASS ".$name."\n"; }
     finally { DB::rollBack(); }

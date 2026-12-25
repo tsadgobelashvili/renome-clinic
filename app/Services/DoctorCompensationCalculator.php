@@ -297,15 +297,15 @@ class DoctorCompensationCalculator
             ])->values()->all();
 
         $aggregate = function ($rows): array {
-            $work = round((float) $rows->sum('work_total'), 2);
-            $totalValue = round((float) $rows->sum('total_value'), 2);
-            $finalPayable = round((float) $rows->sum('final_payable'), 2);
-            $paid = round((float) $rows->sum('paid_total'), 2);
-            $outstanding = round((float) $rows->sum('outstanding_total'), 2);
-            $expense = round((float) $rows->sum('expense_total'), 2);
-            $base = round((float) $rows->sum('base_total'), 2);
-
-            $doctorShare = round((float) $rows->sum('doctor_share'), 2);
+            $sum = fn ($field)=>$rows->sum(fn ($row)=>CompensationAllocation::minor($row[$field]))/100.0;
+            $work = $sum('work_total');
+            $totalValue = $sum('total_value');
+            $finalPayable = $sum('final_payable');
+            $paid = $sum('paid_total');
+            $outstanding = $sum('outstanding_total');
+            $expense = $sum('expense_total');
+            $base = $sum('base_total');
+            $doctorShare = $sum('doctor_share');
 
             return ['visits_count' => $rows->count(), 'work_total' => $work, 'total_value' => $totalValue,
                 'discount_total' => round($totalValue - $finalPayable, 2), 'final_payable' => $finalPayable,
@@ -320,16 +320,16 @@ class DoctorCompensationCalculator
 
         foreach (collect($incomingOwnerShares)->groupBy(fn (array $share): string => $share['patient_group_slug'].'|'.$share['currency']) as $key => $shares) {
             [$groupSlug, $currency] = explode('|', $key, 2);
-            $amount = round((float) $shares->sum('amount'), 2);
+            $amount = $shares->sum(fn ($share)=>CompensationAllocation::minor($share['amount']))/100.0;
             $empty = ['visits_count' => 0, 'work_total' => 0.0, 'total_value' => 0.0, 'discount_total' => 0.0,
                 'final_payable' => 0.0, 'paid_total' => 0.0, 'outstanding_total' => 0.0, 'expense_total' => 0.0,
                 'base_total' => 0.0, 'normal_doctor_share' => 0.0, 'owner_split_received' => 0.0, 'doctor_share' => 0.0];
             $totals[$currency] ??= $empty;
-            $totals[$currency]['owner_split_received'] = round($totals[$currency]['owner_split_received'] + $amount, 2);
-            $totals[$currency]['doctor_share'] = round($totals[$currency]['doctor_share'] + $amount, 2);
+            $totals[$currency]['owner_split_received'] = CompensationAllocation::add($totals[$currency]['owner_split_received'],$amount);
+            $totals[$currency]['doctor_share'] = CompensationAllocation::add($totals[$currency]['doctor_share'],$amount);
             $totalsByGroup[$groupSlug][$currency] ??= $empty;
-            $totalsByGroup[$groupSlug][$currency]['owner_split_received'] = round($totalsByGroup[$groupSlug][$currency]['owner_split_received'] + $amount, 2);
-            $totalsByGroup[$groupSlug][$currency]['doctor_share'] = round($totalsByGroup[$groupSlug][$currency]['doctor_share'] + $amount, 2);
+            $totalsByGroup[$groupSlug][$currency]['owner_split_received'] = CompensationAllocation::add($totalsByGroup[$groupSlug][$currency]['owner_split_received'],$amount);
+            $totalsByGroup[$groupSlug][$currency]['doctor_share'] = CompensationAllocation::add($totalsByGroup[$groupSlug][$currency]['doctor_share'],$amount);
         }
 
         $counterpart = $doctor->isOwnerSplitDoctor()
@@ -342,9 +342,9 @@ class DoctorCompensationCalculator
                     'counterpart_doctor' => $counterpart->full_name,
                     'counterpart_key' => $counterpart->owner_split_key,
                     'currency' => $currency,
-                    'net_basis' => round((float) $rows->sum('base_total'), 2),
-                    'source_share' => round((float) $rows->sum('doctor_share'), 2),
-                    'counterpart_share' => round((float) $rows->sum('counterpart_share'), 2),
+                    'net_basis' => $rows->sum(fn ($r)=>CompensationAllocation::minor($r['base_total']))/100.0,
+                    'source_share' => $rows->sum(fn ($r)=>CompensationAllocation::minor($r['doctor_share']))/100.0,
+                    'counterpart_share' => $rows->sum(fn ($r)=>CompensationAllocation::minor($r['counterpart_share']))/100.0,
                     'visits' => $rows->map(fn (array $row): array => [
                         'visit_id' => $row['visit_id'],
                         'manipulations' => $row['manipulations'],
@@ -375,7 +375,8 @@ class DoctorCompensationCalculator
         $doctors = $doctors->keyBy('id');
         $totals = [];
         $add = function (int $doctorId, string $source, string $currency, float $amount) use (&$totals): void {
-            $totals[$doctorId][$source][$currency] = round(($totals[$doctorId][$source][$currency] ?? 0) + $amount, 2);
+            $totals[$doctorId][$source][$currency] = (CompensationAllocation::minor($totals[$doctorId][$source][$currency] ?? 0)
+                + CompensationAllocation::minor($amount))/100.0;
         };
 
         if (ClinicReceiptCompensation::enabled()) {
@@ -506,12 +507,15 @@ class DoctorCompensationCalculator
     private function calculateVisit(Visit $visit, float $percentage, Collection $categoryPercentages, bool $useCategoryPercentages, array $approvedFullDiscountItems = [], bool $compact = false): array
     {
         $currency = $visit->currency ?: Currency::DEFAULT;
-        $allWork = round((float) $visit->treatmentCaseItems->sum('manipulation_total'), 2);
+        $allWork = $visit->treatmentCaseItems->sum(fn ($item)=>CompensationAllocation::minor($item->manipulation_total))/100.0;
         $items = $visit->treatmentCaseItems
             ->filter(fn (VisitTreatmentCase $item): bool => $item->isSalaryEligible())
             ->map(function (VisitTreatmentCase $item) use ($currency, $compact): array {
                 $revenue = round($item->manipulation_total, 2);
-                $expense = round((float) ($compact ? $item->salary_expense : $item->directExpenses->where('currency', $currency)->sum('amount')), 2);
+                $expense = $item->getAttribute('clinic_expense_basis_minor') !== null
+                    ? $item->getAttribute('clinic_expense_basis_minor')/100.0
+                    : ($compact ? CompensationAllocation::minor($item->salary_expense)
+                        : $item->directExpenses->where('currency',$currency)->sum(fn ($expense)=>CompensationAllocation::minor($expense->amount)))/100.0;
 
                 return ['id' => $item->getKey(), 'source_type' => 'visit', 'name' => $compact ? '' : $item->display_name, 'quantity' => (int) $item->quantity,
                     'category' => $item->treatmentCase?->category,
@@ -520,16 +524,20 @@ class DoctorCompensationCalculator
                         'id' => $expense->getKey(), 'name' => $expense->name, 'amount' => (float) $expense->amount,
                     ])->values()->all()];
             })->values();
-        $work = round((float) $items->sum('revenue'), 2);
+        $workMinor = $items->sum(fn ($item)=>CompensationAllocation::minor($item['revenue']));
+        $work = $workMinor/100.0;
         $visitFullValue = round((float) ($visit->gross_amount ?? $allWork), 2);
         $visitFinalPayable = round((float) ($visit->net_amount ?? $allWork), 2);
         $visitPaid = round(min($visitFinalPayable, max(0, ($compact ? (float) $visit->salary_paid : $visit->paid_amount))), 2);
-        $eligibleRatio = $visitFullValue > 0 ? min($work / $visitFullValue, 1) : 0;
         $fullValue = $work;
-        $finalPayable = round(min($work, $visitFinalPayable * $eligibleRatio), 2);
-        $paid = round(min($finalPayable, $visitPaid * $eligibleRatio), 2);
-        $outstanding = $visit->israeli_without_payment ? 0.0 : round(max($finalPayable - $paid, 0), 2);
-        $expense = round((float) $items->sum('direct_expense'), 2);
+        $grossMinor = CompensationAllocation::minor($visitFullValue);
+        $finalMinor = min($workMinor,CompensationAllocation::scaled(CompensationAllocation::minor($visitFinalPayable),min($workMinor,$grossMinor),$grossMinor));
+        $paidMinor = min($finalMinor,CompensationAllocation::scaled(CompensationAllocation::minor($visitPaid),min($workMinor,$grossMinor),$grossMinor));
+        $finalPayable = $finalMinor/100.0;
+        $paid = $paidMinor/100.0;
+        $outstanding = $visit->israeli_without_payment ? 0.0 : max($finalMinor-$paidMinor,0)/100.0;
+        $expenseMinor = $items->sum(fn ($item)=>CompensationAllocation::minor($item['direct_expense']));
+        $expense = $expenseMinor/100.0;
         $groupSlug = $compact ? $visit->salary_group : ($visit->patient?->patientGroup?->slug ?? PatientGroup::CLINIC_SLUG);
         $isPartner = $groupSlug === PatientGroup::ISRAEL_PARTNER_SLUG;
         $ownerSplit = $visit->usesOwnerSplit();
@@ -537,17 +545,16 @@ class DoctorCompensationCalculator
         $requiresSalaryApproval = $isFullDiscount && ! $isPartner && ! $ownerSplit;
         $salaryFromOriginalValue = $requiresSalaryApproval
             && $visitFinalPayable === 0.0 && $visitPaid === 0.0 && $work > 0;
-        $base = round(max(($ownerSplit ? $paid : ($isPartner ? ($visit->israeli_without_payment ? $finalPayable : $work) : $paid)) - $expense, 0), 2);
+        $baseMinor = max(($ownerSplit ? $paidMinor : ($isPartner ? ($visit->israeli_without_payment ? $finalMinor : $workMinor) : $paidMinor))-$expenseMinor,0);
+        $base = $baseMinor/100.0;
         if ($salaryFromOriginalValue) {
             $base = round(max($work - $expense, 0), 2);
+            $baseMinor = max($workMinor-$expenseMinor,0);
         }
-        // Keep payment/base snapshots unchanged; compute salary from exact weighted shares below.
-        $remainingPaid = $paid;
-        $remainingBase = $base;
-        $lastItemIndex = $items->count() - 1;
-        if ($salaryFromOriginalValue) {
-            $lastItemIndex = $items->filter(fn (array $item): bool => $item['revenue'] > 0)->keys()->last();
-        }
+        // New snapshots reconcile to the authoritative totals; historical snapshots are never rewritten.
+        $weights = $items->mapWithKeys(fn ($item)=>[$item['id']=>CompensationAllocation::minor($item['revenue'])])->all();
+        $paidParts = CompensationAllocation::proportional($paidMinor,$weights);
+        $baseParts = CompensationAllocation::proportional($baseMinor,$weights);
         $items = $items->map(function (array $item, int $index) use (
             $work,
             $paid,
@@ -556,18 +563,14 @@ class DoctorCompensationCalculator
             $percentage,
             $categoryPercentages,
             $useCategoryPercentages,
-            $lastItemIndex,
             $isFullDiscount,
             $requiresSalaryApproval,
             $approvedFullDiscountItems,
-            &$remainingPaid,
-            &$remainingBase,
+            $paidParts,
+            $baseParts,
         ): array {
-            $ratio = $work > 0 ? $item['revenue'] / $work : 0;
-            $itemPaid = $index === $lastItemIndex ? $remainingPaid : round($paid * $ratio, 2);
-            $itemBase = $index === $lastItemIndex ? $remainingBase : round($base * $ratio, 2);
-            $remainingPaid = round($remainingPaid - $itemPaid, 2);
-            $remainingBase = round($remainingBase - $itemBase, 2);
+            $itemPaid = ($paidParts[$item['id']] ?? 0)/100.0;
+            $itemBase = ($baseParts[$item['id']] ?? 0)/100.0;
             $itemPercentage = $ownerSplit
                 ? 50.0
                 : ($useCategoryPercentages
@@ -621,25 +624,26 @@ class DoctorCompensationCalculator
             $allItems = $visit->relationLoaded('israeliSalaryItems') ? $visit->getRelation('israeliSalaryItems')
                 : $visit->treatmentCaseItems()->withSalaryEligibility()->with('treatmentCase')->get();
             $eligibleItems = $allItems->filter(fn ($item) => $item->isSalaryEligible());
-            $allValue = (float) $allItems->sum('manipulation_total');
-            $eligibleValue = (float) $eligibleItems->sum('manipulation_total');
+            $allValue = $allItems->sum(fn ($item)=>CompensationAllocation::minor($item->manipulation_total));
+            $eligibleValue = $eligibleItems->sum(fn ($item)=>CompensationAllocation::minor($item->manipulation_total));
             $rate = (float) $visit->doctor->israeli_visit_salary_rate;
             $fixed = $visit->doctor->israeli_visit_salary_type === 'fixed';
-            $visitBasis = round(max(0, (float) ($visit->israeli_without_payment ? $visit->net_amount : $visit->total_price)) * ($allValue > 0 ? $eligibleValue / $allValue : 1), 2);
-            $visitSalary = $fixed ? $rate : round($visitBasis * $rate / 100, 2);
+            $visitBasis = CompensationAllocation::minor($visit->israeli_without_payment ? $visit->net_amount : $visit->total_price);
+            $visitBasis = max(0,$allValue > 0 ? CompensationAllocation::scaled($visitBasis,$eligibleValue,$allValue) : $visitBasis);
+            $visitSalary = $fixed ? CompensationAllocation::minor($rate) : BigRational::of($visitBasis)->multipliedBy((string)$rate)
+                ->dividedBy(100)->toScale(0,\Brick\Math\RoundingMode::HalfUp)->toInt();
             $alreadyPaid = (float) ($visit->israeli_salary_already_paid ?? SalarySettlementItem::query()->where('visit_id', $visit->id)
                 ->whereHas('settlement', fn ($q) => $q->where('status', 'confirmed'))->sum('doctor_share'));
+            $alreadyPaid = CompensationAllocation::minor($alreadyPaid);
             $visitSalary = $fixed && $alreadyPaid > 0 ? $alreadyPaid : $visitSalary;
-            $remaining = max(0, round($visitSalary - $alreadyPaid, 2));
-            $base = round($visitBasis * ($eligibleValue > 0 ? $work / $eligibleValue : 1), 2);
-            $remainingVisitBase = $base;
-            $last = $items->keys()->last();
-            $items = $items->map(function ($item, $index) use ($work, $items, $visitSalary, $alreadyPaid, $fixed, $rate, $last, $base, &$remainingVisitBase, &$remaining) {
-                $ratio = $work > 0 ? $item['revenue'] / $work : 1 / max(1, $items->count());
-                $amount = $index === $last ? $remaining : min($remaining, round(max(0, $visitSalary - $alreadyPaid) * $ratio, 2));
-                $remaining = round($remaining - $amount, 2);
-                $itemBase = $index === $last ? $remainingVisitBase : round($base * $ratio, 2);
-                $remainingVisitBase = round($remainingVisitBase - $itemBase, 2);
+            $remaining = max(0,$visitSalary-$alreadyPaid);
+            $base = ($eligibleValue > 0 ? CompensationAllocation::scaled($visitBasis,$workMinor,$eligibleValue) : $visitBasis)/100.0;
+            $israeliWeights = $items->mapWithKeys(fn ($item)=>[$item['id']=>$workMinor > 0 ? CompensationAllocation::minor($item['revenue']) : 1])->all();
+            $salaryParts = CompensationAllocation::proportional($remaining,$israeliWeights);
+            $visitBaseParts = CompensationAllocation::proportional(CompensationAllocation::minor($base),$israeliWeights);
+            $items = $items->map(function ($item) use ($fixed,$rate,$salaryParts,$visitBaseParts) {
+                $amount = $salaryParts[$item['id']]/100.0;
+                $itemBase = $visitBaseParts[$item['id']]/100.0;
 
                 return array_replace($item, ['doctor_share' => $amount, 'potential_doctor_share' => $amount, 'compensation_allocated' => false,
                     'salary_base' => $itemBase, 'applied_percentage' => $fixed ? null : $rate]);

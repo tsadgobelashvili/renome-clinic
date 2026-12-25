@@ -21,6 +21,29 @@ final class CompensationAllocation
         return intdiv($base, 2) + ($ownerKey === 'levan' ? $base % 2 : 0);
     }
 
+    public static function scaled(int $total, int $numerator, int $denominator): int
+    {
+        return $denominator > 0 ? BigRational::of($total)->multipliedBy($numerator)->dividedBy($denominator)
+            ->toScale(0,RoundingMode::HalfUp)->toInt() : 0;
+    }
+
+    /** API/presentation boundary only; arithmetic above it uses integer minor units. */
+    public static function add(mixed ...$amounts): float
+    {
+        return array_sum(array_map(fn ($amount)=>self::minor($amount),$amounts))/100.0;
+    }
+
+    /** Exact distribution of an already authoritative minor-unit total. */
+    public static function proportional(int $total, array $weights): array
+    {
+        $sum = array_sum($weights);
+        $exact = [];
+        foreach ($weights as $id=>$weight) $exact[$id] = $sum > 0
+            ? BigRational::of($total)->multipliedBy($weight)->dividedBy($sum)
+            : BigRational::of(0);
+        return self::allocate($exact,$sum > 0 ? $total : 0);
+    }
+
     /**
      * Largest fractional remainder first; equal remainders use ascending service-item ID.
      *

@@ -121,9 +121,11 @@ class SalarySettlementService
                     $rows = $rowsByKey->get($key, collect());
                     $incomingShares = $sharesByKey->get($key, collect());
                     [$groupSlug, $currency] = explode('|', $key, 2);
-                    $normalSalary = round((float) $rows->sum('doctor_share'), 2);
-                    $incomingSalary = round((float) $incomingShares->sum('amount'), 2);
-                    $salaryTotal = round($normalSalary + $incomingSalary, 2);
+                    $normalMinor = $rows->sum(fn ($row)=>CompensationAllocation::minor($row['doctor_share']));
+                    $incomingMinor = $incomingShares->sum(fn ($row)=>CompensationAllocation::minor($row['amount']));
+                    $normalSalary = $normalMinor/100.0;
+                    $incomingSalary = $incomingMinor/100.0;
+                    $salaryTotal = ($normalMinor+$incomingMinor)/100.0;
                     $advanceAllocation = app(EmployeeAdvanceService::class)->doctorSalaryAllocation($doctorId, $currency, $salaryTotal, true);
                     $advanceApplied = array_sum($advanceAllocation);
                     $payable = round($salaryTotal - $advanceApplied, 2);
@@ -316,7 +318,7 @@ class SalarySettlementService
             return;
         }
 
-        $amount = round((float) $shares->sum('amount'), 2);
+        $amount = $shares->sum(fn ($share)=>CompensationAllocation::minor($share->amount))/100.0;
         $advanceAllocation = app(EmployeeAdvanceService::class)->doctorSalaryAllocation((int) $shares->first()->recipient_doctor_id, $source->currency, $amount, true);
         $advanceApplied = array_sum($advanceAllocation);
         $basis = round((float) $source->items()
