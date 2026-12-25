@@ -57,6 +57,7 @@ class InspectClinicCompensation extends Command
                         'period_mathematical_counterpart_entitlement'=>$row['period_mathematical_counterpart_entitlement'],
                         'legacy_owner_evidence'=>$row['legacy_owner_evidence'],
                         'expense_evidence'=>$row['expense_evidence'],
+                        'accepted_expense_evidence'=>$row['accepted_expense_evidence'],
                         'procedures'=>array_map(fn ($item)=>[
                             'id'=>$item['id'], 'percentage'=>$item['applied_percentage'],
                             'cumulative_entitlement'=>$item['cumulative_entitlement'],

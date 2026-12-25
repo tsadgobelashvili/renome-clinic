@@ -28,6 +28,7 @@ class DirectExpense extends Model
 
     protected static function booted(): void
     {
+        static::deleting(fn (DirectExpense $expense)=>\App\Services\ClinicExpenseBasisApprovalService::invalidate($expense,'delete'));
         static::saving(function (DirectExpense $expense): void {
             $expense->validateExpenseClassification();
             $expense->currency = $expense->currency ?: Currency::DEFAULT;
@@ -66,6 +67,7 @@ class DirectExpense extends Model
                     'amount' => 'პირდაპირი ხარჯების ჯამი ვერ იქნება მანიპულაციის თანხაზე მეტი.',
                 ]);
             }
+            \App\Services\ClinicExpenseBasisApprovalService::invalidate($expense,'save');
         });
     }
 

@@ -62,8 +62,12 @@ class ClinicReceiptCompensation
                 'settlement.outgoingOwnerShares.recipientSettlement.incomingOwnerShares',
                 'receiptAllocation'])->orderBy('id')->get()
             ->groupBy(fn ($item)=>$item->source_procedure_id);
+        $approvals = ClinicExpenseBasisApprovalService::available()
+            ? \App\Models\ClinicExpenseBasisApproval::whereIn('procedure_id',$ids)->whereNull('invalidated_at')->get()->groupBy('procedure_id')
+            : collect();
         foreach ($visits as $visit) {
             $expenseEvidence = [];
+            $acceptedEvidence = [];
             foreach ($visit->treatmentCaseItems as $procedure) {
                 $history = $this->history->get($procedure->id,collect());
                 $legacy = $history->first(fn ($old)=>!$old->incremental_procedure_id && $old->expense_snapshot !== null);
@@ -74,13 +78,20 @@ class ClinicReceiptCompensation
                 $recorded = $latestLedger ? $latestLedger->receiptAllocation->basis_snapshot['expense']
                     : CompensationAllocation::minor($legacy->expense_snapshot);
                 if ($current !== $recorded && (!$latestLedger || $current === 0)) {
-                    $expenseEvidence[] = ['procedure_id'=>$procedure->id,'current_minor'=>$current,'historical_minor'=>$recorded];
+                    $accepted = $legacy && $procedure->directExpenses->isEmpty()
+                        ? $approvals->get($procedure->id,collect())->first(fn ($a)=>$a->source_item_id===$legacy->id
+                            && $a->amount_minor===$recorded
+                            && $a->evidence_hash===ClinicExpenseBasisApprovalService::fingerprint(ClinicExpenseBasisApprovalService::evidence($visit,$legacy)))
+                        : null;
+                    if ($accepted) $acceptedEvidence[]=['procedure_id'=>$procedure->id,'approval_id'=>$accepted->id,'amount_minor'=>$recorded];
+                    else $expenseEvidence[] = ['procedure_id'=>$procedure->id,'current_minor'=>$current,'historical_minor'=>$recorded];
                     // Retain the historical basis for a clearly marked, blocked preview.
                     // Never write it back or replace an explicit positive current correction.
                     if ($current === 0) $procedure->setAttribute('clinic_expense_basis_minor',$recorded);
                 }
             }
             $visit->setAttribute('clinic_expense_evidence',$expenseEvidence);
+            $visit->setAttribute('clinic_accepted_expense_evidence',$acceptedEvidence);
             $visit->setAttribute('has_receipt_history',$visit->treatmentCaseItems->contains(fn ($item)=>
                 $this->history->get($item->id,collect())->contains(fn ($old)=>$old->settlement->patient_group_slug === PatientGroup::CLINIC_SLUG
                     && ($old->incremental_procedure_id || $old->is_full_discount_snapshot !== true))));
@@ -220,6 +231,7 @@ class ClinicReceiptCompensation
         $row['receipt_based'] = true;
         $row['legacy_owner_evidence'] = $ownerEvidence;
         $row['expense_evidence'] = $visit->getAttribute('clinic_expense_evidence') ?? [];
+        $row['accepted_expense_evidence'] = $visit->getAttribute('clinic_accepted_expense_evidence') ?? [];
         $row['cumulative_expense_total'] = $row['expense_total'];
         $row['cumulative_distributable'] = $row['base_total'];
         $sumItems = fn ($field)=>collect($dueItems)->sum(fn ($item)=>Money::minorUnits($item[$field]))/100.0;

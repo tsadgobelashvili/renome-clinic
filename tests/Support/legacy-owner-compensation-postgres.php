@@ -47,6 +47,7 @@ function ownerFixture(bool $legacy=true, bool $currentExpense=true, bool $pendin
     return [$doctor,$other,$visit,$implant,$second,$source,$share];
 }
 function ownerRow(Doctor $doctor): array {return reportFor($doctor)['details'][0];}
+if (defined('CLINIC_EXPENSE_HELPERS_ONLY')) return;
 $results=[];
 $test=function($name,$body)use(&$results){DB::beginTransaction();try{syntheticOwner();$body();$results[]=$name;echo "PASS ".$name."\n";}finally{DB::rollBack();}};
 
